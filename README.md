@@ -77,9 +77,8 @@ para análise em `C:\GameArtifacts`. Se usar outras pastas, ajuste os caminhos n
 > ```
 >
 > **Pasta de trabalho (opcional)**
-> ```text
-> C:\Tools\Get-Offsets
-> ```
+>
+> Deixe vazio. O comando usa caminhos absolutos e funciona sem definir uma pasta de trabalho.
 >
 > **Variáveis de ambiente (opcional, CHAVE=VALOR por linha)**
 >
@@ -112,6 +111,10 @@ O formulário cadastra o comando que inicia o servidor; a instalação Python ac
 estar concluída. A própria IDE inicia o MCP, sem exigir outro terminal aberto.
 A resposta de `capabilities` deve indicar a versão `0.2.0` nesta versão do projeto.
 Nas ferramentas, use caminhos relativos a `C:\GameArtifacts`, como `MeuJogo/GameAssembly.dll`.
+
+Se aparecer **O sistema não pode encontrar o caminho especificado**, confira se a instalação
+foi concluída e se existem tanto `C:\Tools\Get-Offsets\.venv\Scripts\python.exe` quanto
+`C:\GameArtifacts`. Deixar a pasta de trabalho vazia não cria esses caminhos automaticamente.
 
 Para gerar dumps IL2CPP, siga [Habilitar a geração de dump IL2CPP](#habilitar-a-geração-de-dump-il2cpp).
 Depois de instalar e configurar o decodificador, você pode preencher **Variáveis de ambiente**
