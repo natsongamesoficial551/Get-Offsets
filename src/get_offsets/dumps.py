@@ -8,7 +8,7 @@ from .workspace import Workspace
 NAMESPACE = re.compile(r"^\s*//\s*Namespace:\s*(.*)$")
 TYPE = re.compile(r"\b(class|struct|enum|interface)\s+([^\s:{]+)")
 FIELD = re.compile(r"^\s*(?P<decl>[^/\n;]+?)\s+(?P<name>[\w<>]+);\s*//\s*0x(?P<value>[0-9a-fA-F]+)\s*$")
-METHOD = re.compile(r"\bRVA:\s*0x([0-9a-fA-F]+)\s+Offset:\s*(?:0x[0-9a-fA-F]+|-1)\s+VA:\s*0x[0-9a-fA-F]+")
+METHOD = re.compile(r"\bRVA:\s*0x([0-9a-fA-F]+)\s+Offset:\s*(0x[0-9a-fA-F]+|-1)\s+VA:\s*0x([0-9a-fA-F]+)")
 KINDS = {"field_offset", "rva", "file_offset", "va"}
 
 
@@ -24,7 +24,8 @@ def parse_cs(text: str) -> list[dict]:
             pending = None
             continue
         if match := METHOD.search(line):
-            pending = (int(match[1], 16), line_number)
+            pending = (int(match[1], 16), line_number,
+                       int(match[2], 16) if match[2] != "-1" else None, int(match[3], 16))
             continue
         if not owner:
             continue
@@ -35,7 +36,8 @@ def parse_cs(text: str) -> list[dict]:
             if "(" in line:
                 signature = line.split("{", 1)[0].strip()
                 entries.append({"owner": owner, "name": signature, "kind": "rva",
-                                "value": pending[0], "line": pending[1]})
+                                "value": pending[0], "line": pending[1],
+                                "reported_file_offset": pending[2], "reported_va": pending[3]})
             pending = None
     return entries
 
@@ -68,6 +70,7 @@ def load(ws: Workspace, name: str, adapter: str = "auto") -> dict:
     if adapter == "auto":
         adapter = "json" if path.suffix.lower() == ".json" else "il2cpp_cs"
     text = path.read_text(encoding="utf-8-sig")
+    build = None
     if adapter == "il2cpp_cs":
         entries = validate_entries(parse_cs(text))
     elif adapter == "json":
@@ -75,10 +78,16 @@ def load(ws: Workspace, name: str, adapter: str = "auto") -> dict:
         if not isinstance(obj, dict) or obj.get("schema_version") != 1:
             raise ValueError("Expected snapshot object with schema_version=1")
         entries = validate_entries(obj.get("entries"))
+        build = obj.get("build")
+        if build is not None:
+            if not isinstance(build, dict) or not isinstance(build.get("binary"), dict):
+                raise ValueError("build requires a binary identity object")
+            if not re.fullmatch(r"[0-9a-f]{64}", str(build["binary"].get("sha256", ""))):
+                raise ValueError("build.binary.sha256 must be a lowercase SHA-256 digest")
     else:
         raise ValueError("Unknown adapter; choose auto, json, or il2cpp_cs")
     return {"schema_version": 1, "source": ws.evidence(name), "adapter": adapter,
-            "entries": entries, "count": len(entries)}
+            "entries": entries, "count": len(entries), "build": build}
 
 
 def query(ws: Workspace, name: str, search: str = "", adapter: str = "auto",
@@ -89,7 +98,7 @@ def query(ws: Workspace, name: str, search: str = "", adapter: str = "auto",
     term = search.casefold()
     matches = [e for e in snapshot["entries"]
                if term in (e["owner"] + " " + e["name"]).casefold()]
-    return {"source": snapshot["source"], "adapter": snapshot["adapter"],
+    return {"source": snapshot["source"], "adapter": snapshot["adapter"], "build": snapshot["build"],
             "total": len(matches), "entries": matches[start:start + limit],
             "next_start": start + limit if start + limit < len(matches) else None,
             "status": "parsed" if snapshot["count"] else "no_supported_entries"}
@@ -109,6 +118,7 @@ def compare(ws: Workspace, old: str, new: str, start: int = 0, limit: int = 100)
         changes.append({"owner": key[0], "name": key[1], "kind": key[2],
                         "old": a.get(key), "new": b.get(key),
                         "status": "added" if key not in a else "removed" if key not in b else "changed"})
-    return {"before": before["source"], "after": after["source"], "total": len(changes),
+    return {"before": before["source"], "after": after["source"],
+            "before_build": before["build"], "after_build": after["build"], "total": len(changes),
             "changes": changes[start:start + limit],
             "next_start": start + limit if start + limit < len(changes) else None}

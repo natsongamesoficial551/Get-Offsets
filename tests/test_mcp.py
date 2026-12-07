@@ -10,7 +10,9 @@ from get_offsets.workspace import Workspace
 
 EXAMPLES = Path(__file__).parents[1] / "examples" / "artifacts"
 TOOLS = {"capabilities", "inspect_binary", "scan_signature", "read_hex", "resolve_rel32",
-         "query_offsets", "compare_offsets"}
+         "query_offsets", "compare_offsets", "discover_build", "import_apk",
+         "run_il2cpp_dump", "validate_offsets", "import_ipa", "analyze_executable",
+         "extract_pe_symbols", "search_strings", "disassemble"}
 
 
 def test_protocol():
@@ -21,6 +23,11 @@ def test_protocol():
             result = await client.call_tool("query_offsets", {"path": "dump.cs", "search": "health"})
             assert not result.is_error
             assert result.structured_content["total"] == 1
+            discovery = await client.call_tool("discover_build", {})
+            assert len(discovery.structured_content["dumps"]) == 1
+            unconfigured = await client.call_tool("run_il2cpp_dump", {
+                "binary_path": "absent", "metadata_path": "absent", "game": "Demo", "build": "1"})
+            assert unconfigured.structured_content["status"] == "tool_not_configured"
             resource = await client.read_resource("offsets://workflow")
             assert "SHA-256" in resource.contents[0].text
             prompt = await client.get_prompt("analyze_artifact", {"path": "dump.cs"})

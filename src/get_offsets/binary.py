@@ -6,6 +6,7 @@ import re
 import pefile
 from elftools.elf.elffile import ELFFile
 
+from . import macho
 from .workspace import Workspace
 
 
@@ -13,6 +14,8 @@ def layout(ws: Workspace, name: str) -> dict:
     path = ws.file(name)
     with path.open("rb") as stream:
         magic = stream.read(4)
+    if magic in macho.MAGICS or magic in macho.FAT:
+        return macho.layout(path)
     if magic[:2] == b"MZ":
         pe = pefile.PE(str(path), fast_load=True)
         try:
@@ -20,6 +23,8 @@ def layout(ws: Workspace, name: str) -> dict:
                         "file_offset": s.PointerToRawData, "file_size": s.SizeOfRawData,
                         "rva": s.VirtualAddress, "memory_size": s.Misc_VirtualSize}
                        for s in pe.sections]
+            for region, section in zip(regions, pe.sections):
+                region["executable"] = bool(section.Characteristics & 0x20000000)
             return {"format": "PE", "bits": 64 if pe.PE_TYPE == 0x20B else 32,
                     "machine": pe.FILE_HEADER.Machine,
                     "preferred_base": pe.OPTIONAL_HEADER.ImageBase,
@@ -33,10 +38,55 @@ def layout(ws: Workspace, name: str) -> dict:
                         "file_size": s["p_filesz"], "va": s["p_vaddr"],
                         "memory_size": s["p_memsz"]}
                        for i, s in enumerate(elf.iter_segments()) if s["p_type"] == "PT_LOAD"]
+            for region, segment in zip(regions, [s for s in elf.iter_segments()
+                                                 if s["p_type"] == "PT_LOAD"]):
+                region["executable"] = bool(segment["p_flags"] & 1)
             return {"format": "ELF", "bits": elf.elfclass,
                     "machine": elf["e_machine"], "elf_type": elf["e_type"],
+                    "endian": "little" if elf.little_endian else "big",
                     "regions": regions}
     return {"format": "raw", "regions": []}
+
+
+def map_address(info: dict, kind: str, value: int, file_size: int) -> dict:
+    """Map an address only when it has file-backed bytes; never synthesize BSS bytes."""
+    if type(value) is not int or not 0 <= value < 2**64:
+        raise ValueError("Address must be an unsigned 64-bit integer")
+    if kind == "file_offset":
+        if value >= file_size:
+            return {"status": "outside_file"}
+        result = {"status": "mapped", **locate(info, value)}
+        candidates = [r for r in info["regions"]
+                      if r["file_offset"] <= value < r["file_offset"] + r["file_size"]]
+    elif kind in ("rva", "va"):
+        if info["format"] not in ("PE", "ELF", "Mach-O") or (
+                kind == "rva" and info["format"] != "PE"):
+            return {"status": "unsupported_address_space"}
+        if info["format"] == "PE":
+            address = value - info["preferred_base"] if kind == "va" else value
+            address_key = "rva"
+            if 0 <= address < min(info["header_size"], file_size):
+                return {"status": "mapped", **locate(info, address), "executable": False}
+        else:
+            address, address_key = value, "va"
+        memory = [r for r in info["regions"]
+                  if 0 <= address - r[address_key] < max(r["memory_size"], r["file_size"])]
+        candidates = [r for r in memory if address - r[address_key] < r["file_size"]]
+        if not candidates:
+            return {"status": "not_file_backed" if memory else "unmapped_address"}
+        if len(candidates) > 1:
+            return {"status": "ambiguous_mapping"}
+        offset = candidates[0]["file_offset"] + address - candidates[0][address_key]
+        if not 0 <= offset < file_size:
+            return {"status": "outside_file"}
+        result = {"status": "mapped", **locate(info, offset)}
+    else:
+        return {"status": "requires_object_layout" if kind == "field_offset"
+                else "unsupported_address_space"}
+    if len(candidates) > 1:
+        return {"status": "ambiguous_mapping"}
+    result["executable"] = bool(candidates and candidates[0].get("executable"))
+    return result
 
 
 def locate(info: dict, offset: int) -> dict:

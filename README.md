@@ -1,98 +1,167 @@
 # Get-Offsets MCP
 
-Servidor MCP local para IAs analisarem binários e dumps com evidências reproduzíveis.
-Python 3.11+, Windows/Linux/macOS, transporte **stdio**, SDK oficial MCP 2.x.
+Servidor MCP para investigação de binários e extração de offsets com origem rastreável.
+**Windows EXE/DLL é a prioridade.** APK Android e IPA de desenvolvimento têm importadores
+offline. Python 3.11+, SDK oficial MCP 2.x, transporte stdio.
 
-## O que funciona na versão 0.1
+## Cobertura real da versão 0.2
 
-| Ferramenta | Resultado |
-| --- | --- |
-| `capabilities` | Adaptadores, limites e roteiro de análise |
-| `inspect_binary` | PE: seções, RVA, base preferencial; ELF: segmentos PT_LOAD, VA de link |
-| `scan_signature` | AOB com `??`, matches sobrepostos, limite e ambiguidade |
-| `read_hex` | Bytes em uma posição do arquivo e mapeamento de endereço |
-| `resolve_rel32` | Deslocamento relativo assinado de 32 bits, com endereço da próxima instrução informado |
-| `query_offsets` | Importação/pesquisa paginada de `dump.cs` e snapshots JSON |
-| `compare_offsets` | Campos/métodos adicionados, removidos e alterados entre builds |
+| Entrada | Implementado | Limite |
+| --- | --- | --- |
+| EXE/DLL Windows PE | Cabeçalhos, imports, exports/IAT, strings, AOB, desassemblagem | Não reconstrói automaticamente todos os objetos internos |
+| Unity IL2CPP Windows | Descoberta do par binário/metadados e execução de Il2CppDumper configurado | Depende da compatibilidade do decodificador e de arquivos íntegros da mesma build |
+| APK IL2CPP Android | Importação de biblioteca por ABI e metadados, seguida do decodificador | APK deve conter os dois arquivos; não reúne splits automaticamente |
+| IPA IL2CPP iOS | Importação de Mach-O fino sem criptografia e metadados, seguida do decodificador | Sem descriptografia, seleção de fat slices ou conexão ao dispositivo |
+| Unity Mono, Unreal, Godot e motores próprios | Pistas por arquivos, investigação genérica e importação de snapshots JSON | Sem decodificador de estruturas específico desses motores |
 
-Cada resultado de análise identifica o arquivo por SHA-256. Os prompts `analyze_artifact` e
-`compare_builds`, e os recursos `offsets://workflow` e `offsets://snapshot-schema`, orientam a IA.
-O cliente precisa suportar MCP stdio; suporte a prompts e recursos varia conforme o cliente.
+**Uma extensão `.exe` não torna um jogo automaticamente compatível com extração de objetos.**
+O MCP fornece ferramentas para investigar executáveis PE válidos, e um fluxo específico de
+dump para IL2CPP. Não promete obter todos os offsets de todos os jogos.
+Não captura memória de processos nem comprova comportamento em execução.
+Os testes incluídos são sintéticos; nenhum jogo comercial foi certificado nesta versão.
 
-**Não existe extração universal de todos os jogos nesta versão.** A base aceita binários PE/ELF
-e arquivos brutos; interpretar estruturas exige um adaptador para o formato correspondente.
-O adaptador IL2CPP importa um `dump.cs` já produzido no estilo Il2CppDumper. Não gera esse dump
-a partir de `GameAssembly.dll`/`global-metadata.dat`. Unreal, Mono, Godot e motores próprios
-podem fornecer snapshots JSON, mas seus formatos nativos ainda não têm adaptador.
-Não há captura de memória de processos, conexão a jogos ou validação em execução.
-
-## Instalação
+## Instalar e conectar
 
 ```powershell
 git clone https://github.com/natsongamesoficial551/Get-Offsets.git
 cd Get-Offsets
 python -m venv .venv
 .venv/Scripts/python -m pip install -e ".[dev]"
-.venv/Scripts/get-offsets --root ./examples/artifacts
+.venv/Scripts/get-offsets --root C:/artefatos
 ```
 
 No Linux/macOS, use `.venv/bin/python` e `.venv/bin/get-offsets`.
-O último comando aguarda mensagens MCP em stdin; a ausência de um menu é esperada.
-Use uma pasta de artefatos dedicada e caminhos relativos a ela nas ferramentas.
-Limites: 512 MiB por binário, 32 MiB por dump de texto, 1000 resultados por página.
+A pasta de artefatos precisa existir. O servidor aguarda mensagens MCP em stdin.
+`GET_OFFSETS_ROOT` também configura a raiz. Os caminhos das ferramentas são relativos a ela.
 
-## Conectar uma IA
-
-Exemplo de configuração para clientes que usam `mcpServers`. Substitua os dois caminhos
-absolutos pelas pastas da sua instalação e dos seus artefatos. Não é necessário token de API.
+Exemplo para clientes que usam `mcpServers`; substitua os caminhos absolutos:
 
 ```json
 {
   "mcpServers": {
     "get-offsets": {
       "command": "C:/caminho/Get-Offsets/.venv/Scripts/get-offsets.exe",
-      "args": ["--root", "C:/caminho/artefatos"]
+      "args": ["--root", "C:/artefatos"]
     }
   }
 }
 ```
 
-Alternativamente: `python -m get_offsets.server --root /caminho/artefatos`, usando o Python
-do ambiente instalado. `GET_OFFSETS_ROOT` também configura a raiz.
-O servidor só lê arquivos dentro dessa pasta, inclusive após resolver links simbólicos.
-Nenhuma ferramenta executa comandos ou altera os binários.
+Qualquer cliente com MCP stdio pode chamar as ferramentas; suporte a prompts e recursos varia.
+O MCP não precisa de chave de API. O provedor do modelo é configurado no cliente.
 
-## Caminho manual
+## Habilitar a geração de dump IL2CPP
 
-1. Separe os artefatos de uma build e registre o hash e a versão.
-2. Identifique o formato e o motor com ferramentas de análise de sua escolha.
-3. Em um `dump.cs` compatível, encontre a classe e o campo ou assinatura completa do método.
-   O comentário `// 0x18` de um campo é um deslocamento na estrutura; `RVA: 0x1020` é relativo
-   à base do módulo. Esses valores não são endereços intercambiáveis.
-4. Para padrões de bytes, confira todas as ocorrências e o contexto das instruções.
-5. Compare com a build seguinte e confirme a semântica do símbolo antes de consumir o resultado.
+1. Instale uma distribuição confiável do [Il2CppDumper](https://github.com/Perfare/Il2CppDumper)
+   e o runtime exigido por essa distribuição. Ela não é incluída nem baixada pelo MCP.
+2. No `config.json` da instalação, configure `RequireAnyKey: false`, `DumpMethod: true`,
+   `DumpField: true`, `DumpFieldOffset: true` e `DumpMethodOffset: true`.
+3. Inicie o servidor com a ferramenta configurada:
 
-## Caminho pelo MCP
-
-Com `--root ./examples/artifacts`, peça à IA:
-
-> Leia offsets://workflow, consulte capabilities e use query_offsets para buscar Player em
-> dump.cs. Compare dump.cs com build-v2.json e apresente valores antigos e novos, tipos de
-> endereço e hashes. Não afirme validação em execução.
-
-Chamadas equivalentes:
-
-```json
-{"tool": "query_offsets", "arguments": {"path": "dump.cs", "search": "health"}}
-{"tool": "compare_offsets", "arguments": {"old_path": "dump.cs", "new_path": "build-v2.json"}}
-{"tool": "scan_signature", "arguments": {"path": "module.bin", "pattern": "48 8B ?? 90"}}
+```powershell
+.venv/Scripts/get-offsets --root C:/artefatos --il2cpp-dumper C:/Tools/Il2CppDumper/Il2CppDumper.exe
 ```
 
-`module.bin` é um nome ilustrativo: forneça seu próprio arquivo. As fixtures incluídas são
-sintéticas e contêm quatro registros de `Demo.Player`, não offsets reais de um jogo.
-Use `next_start` para continuar a paginação até retornar `null`.
+Para uma distribuição `.dll`, informe `--il2cpp-dumper .../Il2CppDumper.dll`; o servidor usa
+`dotnet` disponível no PATH ou um runtime absoluto informado por `--dotnet`.
+`GET_OFFSETS_IL2CPP_DUMPER` substitui a opção de caminho.
+Na configuração do cliente, acrescente as mesmas opções ao array `args`.
 
-## Adaptadores e formato de intercâmbio
+O decodificador é uma dependência externa confiável, executada sem sandbox e sem shell.
+A IA não pode selecionar outro executável por uma chamada de ferramenta.
+O comando recebe apenas os dois arquivos e uma pasta de saída nova, com stdin fechado e
+timeout de 120 segundos. Modo manual/interativo não é automatizado.
+Não é feita instalação no telefone, execução do jogo ou remoção de proteções.
+
+## Fluxo Windows: do arquivo ao relatório
+
+1. Coloque os arquivos da mesma instalação/build em `C:/artefatos`.
+2. Peça `discover_build` e `analyze_executable` para o EXE. Examine os candidatos e a arquitetura.
+3. Para IL2CPP, selecione explicitamente `GameAssembly.dll` e `global-metadata.dat` da mesma build.
+4. Chame `run_il2cpp_dump` com os caminhos, nome do jogo e identificação da build.
+5. Se o status for `completed`, use o caminho retornado em `query_offsets` e `validate_offsets`.
+6. Investigue candidatos com `read_hex`, `scan_signature`, `search_strings` e `disassemble`.
+7. Compare snapshots com `compare_offsets` e registre as limitações do resultado.
+
+Exemplo de argumentos de ferramenta, com arquivos que você precisa fornecer:
+
+```json
+{"tool":"discover_build","arguments":{}}
+{"tool":"analyze_executable","arguments":{"path":"MeuJogo.exe"}}
+{"tool":"run_il2cpp_dump","arguments":{"binary_path":"GameAssembly.dll","metadata_path":"MeuJogo_Data/il2cpp_data/Metadata/global-metadata.dat","game":"MeuJogo","build":"1.2.3"}}
+```
+
+Sem IL2CPP, `extract_pe_symbols` gera um snapshot dos exports e posições da IAT existentes.
+Um slot da IAT não é o código da função importada. Um binário sem esses símbolos retorna
+`no_supported_symbols`; o servidor não inventa um dump de suas estruturas internas.
+
+Saídas novas ficam em `_get_offsets/<id>/`: `dump.cs`, `offsets.json` e `build.json` no fluxo
+IL2CPP; snapshots de símbolos no fluxo PE; `acquisition.json` nos importadores de pacotes.
+O manifesto IL2CPP registra jogo/build, hashes de entradas, ferramenta e configuração,
+status e código de saída. Dumps são analisados como dados; scripts gerados não são executados.
+Resultados de falha também têm manifesto quando o processo chega à etapa de execução.
+
+## Android e iOS
+
+Para Android, `import_apk(path, abi)` aceita `arm64-v8a`, `armeabi-v7a`, `x86` e `x86_64`.
+Seleciona apenas `lib/<abi>/libil2cpp.so` e
+`assets/bin/Data/Managed/Metadata/global-metadata.dat`, verifica a arquitetura ELF e o
+cabeçalho dos metadados, e retorna os caminhos para `run_il2cpp_dump`.
+APKS/XAPK podem ser descobertos, mas não são importados como um conjunto de splits.
+
+Para iOS, `import_ipa(path)` lê `Payload/*.app/Info.plist`, prefere `UnityFramework` quando
+presente e exige exatamente um arquivo de metadados em `Data/Managed/Metadata`.
+Se houver vários apps, informe `app_directory` retornado pela ferramenta.
+Um Mach-O com `cryptid != 0` retorna `encrypted_binary_unsupported`.
+Fat/universal binaries exigem seleção prévia de uma arquitetura fora desta versão.
+Arquivos IPA de lojas podem não oferecer os artefatos necessários; o alvo suportado é uma
+build de desenvolvimento sem criptografia. Não há acesso direto ao dispositivo.
+
+## Ferramentas, recursos e instruções para a IA
+
+| Ferramenta | Função |
+| --- | --- |
+| `capabilities` | Cobertura, limites e presença do decodificador |
+| `discover_build` | Inventário limitado e pistas de motor, sem assumir o pareamento |
+| `analyze_executable` | PE, cabeçalho CLR, imports e ponto de entrada |
+| `extract_pe_symbols` | Snapshot com exports e slots IAT, associado ao hash do PE |
+| `import_apk`, `import_ipa` | Importar somente os artefatos selecionados para uma pasta nova |
+| `run_il2cpp_dump` | Executar o decodificador configurado e normalizar sua saída |
+| `query_offsets` | Pesquisa paginada em `dump.cs` ou snapshot JSON |
+| `validate_offsets` | Identidade da build e mapeamento estático para bytes do arquivo |
+| `compare_offsets` | Adições, remoções e alterações por identidade do símbolo |
+| `inspect_binary` | Layout PE, ELF ou Mach-O fino; arquivo bruto quando não reconhecido |
+| `scan_signature` | AOB com `??`, matches sobrepostos e detecção de ambiguidade |
+| `read_hex`, `resolve_rel32` | Leitura por posição e cálculo relativo assinado de 32 bits |
+| `search_strings` | Busca case-insensitive no subconjunto ASCII e UTF-16LE imprimível |
+| `disassemble` | Capstone x86/x64/ARM64/ARM/Thumb; arquitetura automática quando reconhecida |
+
+Recursos: `offsets://workflow` e `offsets://snapshot-schema`.
+Prompts: `analyze_artifact` e `compare_builds`.
+As instruções exigem evidências, distinguem tipos de endereço e orientam a IA a tratar
+nomes, comentários, strings e logs como dados não confiáveis.
+Essas instruções melhoram o fluxo; não garantem que um modelo siga todas elas.
+
+## O que a validação prova
+
+`validate_offsets` verifica o hash do binário quando registrado no snapshot e se há bytes
+correspondentes ao endereço. Relata `build_mismatch`, `unresolved_zero_rva`,
+`dump_address_disagreement`, `not_file_backed` e outros estados explícitos.
+Campos retornam `requires_object_layout`: sua posição no objeto não pode ser comprovada
+por um mapeamento de seções do executável.
+
+`mapped` significa apenas que há bytes no arquivo. Não comprova semântica do símbolo,
+identidade da função nem funcionamento em execução. `runtime_validated` continua `false`.
+Padrões únicos e instruções decodificadas também não estabelecem essas propriedades.
+
+- PE: RVA relativo ao módulo; `preferred_va` usa a base preferencial, não a base real sob ASLR.
+- ELF: `link_va` é um endereço de link; o endereço real exige o load bias.
+- Mach-O: os segmentos expõem `link_va`; o endereço real exige o slide.
+- Snapshots gerados por Il2CppDumper registram o modelo de endereço: PE RVA, ELF VA,
+  Mach-O relativo a `__TEXT`. Não se assume essa convenção para dumps importados sem manifesto.
+- Dumps brutos têm posições no arquivo; seus mapeamentos de processo não são reconstruídos.
+
+## Snapshot de intercâmbio
 
 ```json
 {
@@ -103,29 +172,24 @@ Use `next_start` para continuar a paginação até retornar `null`.
 }
 ```
 
-`kind`: `field_offset`, `rva`, `file_offset` ou `va`; `value`: inteiro JSON sem sinal de 64 bits.
-A identidade é `(owner, name, kind)`. Use a assinatura completa nos métodos para preservar
-sobrecargas. Duplicatas ambíguas são rejeitadas, em vez de sobrescrever registros.
-O hash reportado é do artefato lido, não necessariamente do executável original da build.
-Armazene snapshots de cada build junto ao binário e sua identificação.
+Tipos: `field_offset`, `rva`, `file_offset`, `va`; valores inteiros sem sinal de 64 bits.
+Identidade: `(owner, name, kind)`; métodos usam a assinatura completa.
+Duplicatas são rejeitadas. O objeto opcional `build` precisa conter `binary.sha256`.
+Nos resultados, o hash `source` é do arquivo efetivamente lido.
+Mudanças de assinatura aparecem como remoção e adição; não há correspondência semântica.
 
-Para um novo adaptador, implemente a transformação no módulo `dumps.py`, registre sua seleção
-em `load`, exponha-o em `capabilities` e adicione fixtures e testes de casos ambíguos.
-Nenhum adaptador é carregado dinamicamente a partir dos artefatos.
+## Limites operacionais
 
-## Precisão e limites
+512 MiB por artefato; 32 MiB por dump de texto; 100000 registros por snapshot;
+1000 resultados por página; 4096 bytes por leitura/desassemblagem.
+APK/IPA: até 20000 membros e 512 MiB expandidos nos arquivos selecionados.
+Os importadores rejeitam caminhos inseguros, duplicatas e links selecionados.
+Somente arquivos dentro da raiz configurada são acessíveis, após resolver links.
+Novas saídas não substituem os arquivos originais. Mantenha as entradas estáveis durante a análise.
+Busca de strings inspeciona os primeiros 8192 bytes de cada sequência imprimível; não é busca Unicode geral.
+O limite de descoberta inclui diretórios visitados. Os inventários retornam prévias limitadas.
 
-- `preferred_va` de PE usa a base do arquivo; ASLR pode mudar a base real.
-- `link_va` de ELF exige o load bias real para chegar ao endereço em execução.
-- Assinaturas em dumps brutos retornam posições no arquivo, sem reconstruir mapeamentos.
-- Um match único não prova a identidade de uma função. RVAs zero podem estar sem resolução.
-- O parser `dump.cs` cobre campos com comentários hexadecimais e métodos com RVA e assinatura
-  na próxima linha não vazia/comentário. Outros dialetos precisam de adaptadores.
-- Mudanças de assinatura aparecem como remoção e adição. Não há correspondência semântica.
-- Arquivos devem permanecer estáveis durante a análise; não substitua artefatos entre chamadas.
-- Texto de artefatos é dado não confiável; as instruções do MCP orientam a IA a não executá-lo.
-
-## Desenvolvimento
+## Testar
 
 ```powershell
 python -m pip install -e ".[dev]"
@@ -133,11 +197,14 @@ python -m ruff check .
 python -m pytest -q
 ```
 
-Os testes usam fixtures sintéticas, exercitam o protocolo MCP e um subprocesso stdio.
-A CI repete a suíte em Windows/Linux com Python 3.11/3.13.
+Testes sintéticos cobrem protocolo MCP e subprocesso stdio, PE/ELF/Mach-O, APK/IPA,
+hashes, snapshots, arquitetura, limites, falhas e timeout do adaptador.
+O teste do fluxo IL2CPP usa um **decodificador simulado**, não um jogo real nem prova de
+compatibilidade com uma versão real do Il2CppDumper. A CI roda em Windows/Linux e Python 3.11/3.13.
 
-Próximas etapas: metadados explícitos de build nos snapshots, importadores de exportações
-de ferramentas de análise, adaptadores de motor com fixtures reais autorizadas, e validação
-de candidatos por referências cruzadas. Captura de dumps é uma etapa futura separada.
+Para conferir as quatro entradas de exemplo sem decodificador:
+inicie com `--root ./examples/artifacts`, consulte `dump.cs` e compare com `build-v2.json`.
 
-Referência do protocolo e SDK: [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk).
+Referências: [MCP SDK](https://github.com/modelcontextprotocol/python-sdk),
+[Il2CppDumper e sua interface CLI](https://github.com/Perfare/Il2CppDumper#command-line),
+[Capstone](https://www.capstone-engine.org/lang_python.html).

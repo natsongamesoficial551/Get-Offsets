@@ -1,6 +1,7 @@
 """Confine artifact access to one explicitly configured directory."""
 
 import hashlib
+import uuid
 from pathlib import Path
 
 
@@ -10,6 +11,25 @@ class Workspace:
         if not self.root.is_dir():
             raise ValueError("Artifact root must be a directory")
         self.max_bytes = max_bytes
+
+    def directory(self, name: str = ".") -> Path:
+        path = (self.root / name).resolve(strict=True)
+        if not path.is_relative_to(self.root) or not path.is_dir():
+            raise ValueError("Expected a directory inside the artifact root")
+        return path
+
+    def new_directory(self) -> Path:
+        """Create a fresh result directory without replacing existing artifacts."""
+        parent = (self.root / "_get_offsets").resolve()
+        if not parent.is_relative_to(self.root):
+            raise ValueError("Result directory escapes the artifact root")
+        parent.mkdir(exist_ok=True)
+        path = parent / uuid.uuid4().hex
+        path.mkdir()
+        return path
+
+    def relative(self, path: Path) -> str:
+        return path.resolve().relative_to(self.root).as_posix()
 
     def file(self, name: str) -> Path:
         path = (self.root / name).resolve(strict=True)
