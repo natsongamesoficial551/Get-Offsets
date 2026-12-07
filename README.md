@@ -4,6 +4,8 @@ Servidor MCP para investigação de binários e extração de offsets com origem
 **Windows EXE/DLL é a prioridade.** APK Android e IPA de desenvolvimento têm importadores
 offline. Python 3.11+, SDK oficial MCP 2.x, transporte stdio.
 
+[Configurar pelo formulário do SpikerCode](#integração-com-spikercode).
+
 ## Cobertura real da versão 0.2
 
 | Entrada | Implementado | Limite |
@@ -49,6 +51,80 @@ Exemplo para clientes que usam `mcpServers`; substitua os caminhos absolutos:
 
 Qualquer cliente com MCP stdio pode chamar as ferramentas; suporte a prompts e recursos varia.
 O MCP não precisa de chave de API. O provedor do modelo é configurado no cliente.
+
+## Integração com SpikerCode
+
+Use a janela **Adicionar Servidor MCP**, que salva a configuração no `opencode.jsonc`.
+O exemplo abaixo considera o projeto instalado em `C:\Tools\Get-Offsets` e os arquivos
+para análise em `C:\GameArtifacts`. Se usar outras pastas, ajuste os caminhos nos campos.
+
+> [!TIP]
+> **SpikerCode — Adicionar Servidor MCP**
+>
+> **Nome do servidor**
+> ```text
+> get-offsets
+> ```
+>
+> **Tipo de conexão**
+> ```text
+> Local (comando stdio)
+> ```
+>
+> **Comando e argumentos** — cole tudo em uma linha:
+> ```text
+> C:\Tools\Get-Offsets\.venv\Scripts\python.exe -m get_offsets.server --root C:\GameArtifacts
+> ```
+>
+> **Pasta de trabalho (opcional)**
+> ```text
+> C:\Tools\Get-Offsets
+> ```
+>
+> **Variáveis de ambiente (opcional, CHAVE=VALOR por linha)**
+>
+> Deixe vazio inicialmente. Não é necessário token de API para o MCP.
+>
+> Clique em **Salvar** e habilite o servidor, caso apareça um interruptor.
+> Depois, peça à IA:
+>
+> Use a ferramenta capabilities do servidor get-offsets e informe a versão e se está conectado.
+
+<details>
+<summary>Primeira instalação no Windows, nos caminhos usados pelo card</summary>
+
+Com Git e Python 3.11 ou superior instalados, execute no PowerShell:
+
+```powershell
+New-Item -ItemType Directory -Force C:\Tools, C:\GameArtifacts | Out-Null
+git clone https://github.com/natsongamesoficial551/Get-Offsets.git C:\Tools\Get-Offsets
+Set-Location C:\Tools\Get-Offsets
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install .
+```
+
+Se o repositório já estiver clonado nessa pasta, use a instalação existente.
+O comando do formulário precisa apontar para o Python do ambiente `.venv` instalado.
+
+</details>
+
+O formulário cadastra o comando que inicia o servidor; a instalação Python acima precisa
+estar concluída. A própria IDE inicia o MCP, sem exigir outro terminal aberto.
+A resposta de `capabilities` deve indicar a versão `0.2.0` nesta versão do projeto.
+Nas ferramentas, use caminhos relativos a `C:\GameArtifacts`, como `MeuJogo/GameAssembly.dll`.
+
+Para gerar dumps IL2CPP, siga [Habilitar a geração de dump IL2CPP](#habilitar-a-geração-de-dump-il2cpp).
+Depois de instalar e configurar o decodificador, você pode preencher **Variáveis de ambiente**
+com esta linha, ajustando para o caminho real do executável:
+
+```text
+GET_OFFSETS_IL2CPP_DUMPER=C:\Tools\Il2CppDumper\Il2CppDumper.exe
+```
+
+Sem esse decodificador, as ferramentas de análise continuam disponíveis;
+`run_il2cpp_dump` retorna `tool_not_configured`.
+Outros clientes com formulário de servidor MCP local podem usar os mesmos campos de
+comando, argumentos e pasta de trabalho, conforme o formato aceito pelo cliente.
 
 ## Habilitar a geração de dump IL2CPP
 
