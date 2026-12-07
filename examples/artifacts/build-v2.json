@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {"owner": "Demo.Player", "name": "health", "kind": "field_offset", "value": 32},
+    {"owner": "Demo.Player", "name": "speed", "kind": "field_offset", "value": 36},
+    {"owner": "Demo.Player", "name": "public void Tick()", "kind": "rva", "value": 4160},
+    {"owner": "Demo.Player", "name": "public void Tick(float delta)", "kind": "rva", "value": 4240}
+  ]
+}
