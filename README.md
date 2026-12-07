@@ -109,12 +109,20 @@ O comando do formulário precisa apontar para o Python do ambiente `.venv` insta
 
 O formulário cadastra o comando que inicia o servidor; a instalação Python acima precisa
 estar concluída. A própria IDE inicia o MCP, sem exigir outro terminal aberto.
-A resposta de `capabilities` deve indicar a versão `0.2.0` nesta versão do projeto.
+A resposta de `capabilities` deve indicar a versão `0.2.1` nesta versão do projeto.
 Nas ferramentas, use caminhos relativos a `C:\GameArtifacts`, como `MeuJogo/GameAssembly.dll`.
 
 Se aparecer **O sistema não pode encontrar o caminho especificado**, confira se a instalação
 foi concluída e se existem tanto `C:\Tools\Get-Offsets\.venv\Scripts\python.exe` quanto
 `C:\GameArtifacts`. Deixar a pasta de trabalho vazia não cria esses caminhos automaticamente.
+
+Se a conexão funciona mas uma ferramenta rejeita o arquivo, verifique `artifact_root` em
+`capabilities`. Por exemplo, com raiz `C:\GameArtifacts`, um EXE em `AppData` precisa primeiro
+ser copiado para essa raiz com as ferramentas de arquivos do cliente. Depois use um caminho
+como `MeuJogo/MeuJogo.exe`. Uma pasta de saída em Downloads não muda a raiz do MCP.
+Na versão 0.2.1, rejeições esperadas retornam `status: rejected`, código, raiz e orientação
+de recuperação. Isso é uma rejeição de entrada, mesmo quando a chamada MCP chegou ao servidor;
+não significa análise concluída. Não repita o mesmo caminho nem tente mudar o nome da ferramenta.
 
 Para gerar dumps IL2CPP, siga [Habilitar a geração de dump IL2CPP](#habilitar-a-geração-de-dump-il2cpp).
 Depois de instalar e configurar o decodificador, você pode preencher **Variáveis de ambiente**

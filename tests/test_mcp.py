@@ -33,7 +33,13 @@ def test_protocol():
             prompt = await client.get_prompt("analyze_artifact", {"path": "dump.cs"})
             assert "dump.cs" in prompt.messages[0].content.text
             error = await client.call_tool("read_hex", {"path": "../README.md", "file_offset": 0})
-            assert error.is_error
+            assert not error.is_error
+            assert error.structured_content["status"] == "rejected"
+            assert error.structured_content["error"]["code"] == "outside_artifact_root"
+            assert "Copy" in error.structured_content["recovery"]
+            missing = await client.call_tool("inspect_binary", {"path": "absent.exe"})
+            assert missing.structured_content["error"]["code"] == "artifact_not_found"
+            assert (await client.call_tool("capabilities", {})).structured_content["version"] == "0.2.1"
     asyncio.run(scenario())
 
 

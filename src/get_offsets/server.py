@@ -3,15 +3,24 @@
 import argparse
 import json
 import os
+from functools import wraps
 from typing import Any
 
+import pefile
+from elftools.common.exceptions import ELFError
 from mcp.server import MCPServer
 from mcp.types import ToolAnnotations
 
 from . import binary, dumps, native, pipeline
-from .workspace import Workspace
+from .workspace import ArtifactError, Workspace
 
 WORKFLOW = """Get-Offsets: evidence-first analysis of local artifacts.
+0. Paths MUST resolve inside artifact_root returned by capabilities. For a source elsewhere,
+   first copy it into that directory using the host's file tools, then pass a relative path.
+   Creating an output folder elsewhere does not change artifact_root. Never retry an unchanged
+   outside-root path or rename tool namespaces to fix a rejected file operation.
+   Expected input rejections return status='rejected' with an error code and recovery steps.
+   Check this status before treating a transport-successful result as successful analysis.
 1. Call capabilities and discover_build. For a Windows EXE, call analyze_executable.
    Generic PE tools can inspect all well-formed supported PE architectures, but cannot infer
    arbitrary game object layouts. Engine filename/import hints are candidates, not proof.
@@ -41,16 +50,38 @@ No network, shell commands, protection circumvention or arbitrary executable sel
 
 
 def create_server(ws: Workspace, dumper: pipeline.Dumper | None = None) -> MCPServer:
-    server = MCPServer("Get-Offsets", version="0.2.0", instructions=WORKFLOW)
+    server = MCPServer("Get-Offsets", version="0.2.1", instructions=WORKFLOW)
     readonly = ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                                idempotentHint=True, openWorldHint=False)
     creates_files = ToolAnnotations(readOnlyHint=False, destructiveHint=False,
                                     idempotentHint=False, openWorldHint=False)
 
+    def explain_input_errors(fn):
+        @wraps(fn)
+        def guarded(*args, **kwargs):
+            try:
+                return fn(*args, **kwargs)
+            except (ArtifactError, FileNotFoundError, PermissionError, ValueError,
+                    pefile.PEFormatError, ELFError) as exc:
+                code = exc.code if isinstance(exc, ArtifactError) else (
+                    "permission_denied" if isinstance(exc, PermissionError) else
+                    "artifact_not_found" if isinstance(exc, FileNotFoundError) else "invalid_input")
+                recovery = ("Copy the source file or build directory into artifact_root using the host's "
+                            "file tools, then retry with its relative path. Do not repeat the same "
+                            "outside-root path.") if code == "outside_artifact_root" else (
+                                "Check the input, capabilities limits and relative path inside artifact_root.")
+                return {"status": "rejected", "error": {"code": code, "message": str(exc)[:500]},
+                        "artifact_root": str(ws.root), "recovery": recovery}
+        guarded.__doc__ = (fn.__doc__ or "") + (
+            "\nPaths must stay inside artifact_root from capabilities; use relative paths. "
+            "Check status='rejected' and follow recovery before retrying.")
+        return guarded
+
     @server.tool(annotations=readonly, structured_output=True)
+    @explain_input_errors
     def capabilities() -> dict[str, Any]:
         """List implemented adapters, limits and address semantics before choosing a workflow."""
-        return {"version": "0.2.0", "transport": "stdio", "binary_formats": ["PE", "ELF", "Mach-O", "raw"],
+        return {"version": "0.2.1", "transport": "stdio", "binary_formats": ["PE", "ELF", "Mach-O", "raw"],
                 "dump_adapters": ["il2cpp_cs", "json"], "artifact_root": str(ws.root),
                 "max_file_bytes": ws.max_bytes, "max_dump_bytes": 32 * 1024 * 1024,
                 "capture_process_dump": False, "runtime_validation": False,
@@ -65,82 +96,97 @@ def create_server(ws: Workspace, dumper: pipeline.Dumper | None = None) -> MCPSe
                 "scan_layout": "file", "workflow": WORKFLOW}
 
     @server.tool(annotations=readonly, structured_output=True)
+    @explain_input_errors
     def discover_build(directory: str = ".", limit: int = 5000) -> dict[str, Any]:
         """Locate local IL2CPP artifacts, architectures and candidate pairs; never assume a pair."""
         return pipeline.discover(ws, directory, limit)
 
     @server.tool(annotations=creates_files, structured_output=True)
+    @explain_input_errors
     def import_apk(path: str, abi: str) -> dict[str, Any]:
         """Import selected APK native library and metadata into a new directory; no device access."""
         return pipeline.import_apk(ws, path, abi)
 
     @server.tool(annotations=creates_files, structured_output=True)
+    @explain_input_errors
     def import_ipa(path: str, app_directory: str = "") -> dict[str, Any]:
         """Import a local unencrypted IL2CPP development IPA; no decryption or device access."""
         return pipeline.import_ipa(ws, path, app_directory)
 
     @server.tool(annotations=readonly, structured_output=True)
+    @explain_input_errors
     def analyze_executable(path: str) -> dict[str, Any]:
         """Inspect a Windows EXE/DLL, CLR presence, imports and engine hints; no universal object dump."""
         return native.analyze_executable(ws, path)
 
     @server.tool(annotations=creates_files, structured_output=True)
+    @explain_input_errors
     def extract_pe_symbols(path: str, game: str, build: str) -> dict[str, Any]:
         """Create a build-bound snapshot of PE exports/IAT slots. Does not infer internal game fields."""
         return native.extract_symbols(ws, path, game, build)
 
     @server.tool(annotations=readonly, structured_output=True)
+    @explain_input_errors
     def search_strings(path: str, search: str, encoding: str = "ascii",
                        start_offset: int = 0, limit: int = 100) -> dict[str, Any]:
         """Search bounded printable ASCII or UTF-16LE strings, with file positions and source hash."""
         return native.search_strings(ws, path, search, encoding, start_offset, limit)
 
     @server.tool(annotations=readonly, structured_output=True)
+    @explain_input_errors
     def disassemble(path: str, file_offset: int, size: int = 128,
                     architecture: str = "auto") -> dict[str, Any]:
         """Decode at most 4096 bytes with Capstone. Instruction boundary must be established separately."""
         return native.disassemble(ws, path, file_offset, size, architecture)
 
     @server.tool(annotations=creates_files, structured_output=True)
+    @explain_input_errors
     def run_il2cpp_dump(binary_path: str, metadata_path: str,
                         game: str, build: str) -> dict[str, Any]:
         """Run preconfigured offline decoder, create dump/snapshot/manifest, and record hashes."""
         return pipeline.run_dump(ws, binary_path, metadata_path, game, build, dumper)
 
     @server.tool(annotations=readonly, structured_output=True)
+    @explain_input_errors
     def validate_offsets(snapshot_path: str, binary_path: str, search: str = "",
                          start: int = 0, limit: int = 100) -> dict[str, Any]:
         """Check build identity and file-backed address mapping, not runtime or symbol semantics."""
         return pipeline.validate(ws, snapshot_path, binary_path, search, start, limit)
 
     @server.tool(annotations=readonly, structured_output=True)
+    @explain_input_errors
     def inspect_binary(path: str) -> dict[str, Any]:
         """Inspect a relative PE/ELF/raw file path; report sections/segments and SHA-256."""
         return binary.inspect(ws, path)
 
     @server.tool(annotations=readonly, structured_output=True)
+    @explain_input_errors
     def scan_signature(path: str, pattern: str, limit: int = 100) -> dict[str, Any]:
         """Find overlapping AOB matches in a file. Example: '48 8B ?? 90'. No runtime mapping."""
         return binary.scan(ws, path, pattern, limit)
 
     @server.tool(annotations=readonly, structured_output=True)
+    @explain_input_errors
     def read_hex(path: str, file_offset: int, size: int = 64) -> dict[str, Any]:
         """Read at most 4096 bytes at a FILE offset, with layout mapping and source hash."""
         return binary.read_bytes(ws, path, file_offset, size)
 
     @server.tool(annotations=readonly, structured_output=True)
+    @explain_input_errors
     def resolve_rel32(path: str, displacement_file_offset: int,
                       next_instruction_address: int) -> dict[str, Any]:
         """Resolve signed x86/x64 rel32; caller must identify the instruction and address space."""
         return binary.resolve_rel32(ws, path, displacement_file_offset, next_instruction_address)
 
     @server.tool(annotations=readonly, structured_output=True)
+    @explain_input_errors
     def query_offsets(path: str, search: str = "", adapter: str = "auto",
                       start: int = 0, limit: int = 100) -> dict[str, Any]:
         """Import/search dump.cs or schema-v1 JSON. Paginated entries include explicit offset kinds."""
         return dumps.query(ws, path, search, adapter, start, limit)
 
     @server.tool(annotations=readonly, structured_output=True)
+    @explain_input_errors
     def compare_offsets(old_path: str, new_path: str, start: int = 0,
                         limit: int = 100) -> dict[str, Any]:
         """Diff two supported dumps by owner, full method signature/name and address kind."""

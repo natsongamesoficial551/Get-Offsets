@@ -5,6 +5,14 @@ import uuid
 from pathlib import Path
 
 
+class ArtifactError(ValueError):
+    """Expected input rejection with a stable code and recovery instructions."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
 class Workspace:
     def __init__(self, root: str | Path, max_bytes: int = 512 * 1024 * 1024):
         self.root = Path(root).expanduser().resolve(strict=True)
@@ -13,9 +21,17 @@ class Workspace:
         self.max_bytes = max_bytes
 
     def directory(self, name: str = ".") -> Path:
-        path = (self.root / name).resolve(strict=True)
-        if not path.is_relative_to(self.root) or not path.is_dir():
-            raise ValueError("Expected a directory inside the artifact root")
+        path = self.resolve_input(name)
+        if not path.is_dir():
+            raise ArtifactError("not_a_directory", "Expected a directory inside the artifact root")
+        return path
+
+    def resolve_input(self, name: str) -> Path:
+        path = (self.root / name).resolve()
+        if not path.is_relative_to(self.root):
+            raise ArtifactError("outside_artifact_root", "Path escapes the artifact root")
+        if not path.exists():
+            raise ArtifactError("artifact_not_found", "Artifact does not exist inside the configured root")
         return path
 
     def new_directory(self) -> Path:
@@ -32,13 +48,11 @@ class Workspace:
         return path.resolve().relative_to(self.root).as_posix()
 
     def file(self, name: str) -> Path:
-        path = (self.root / name).resolve(strict=True)
-        if not path.is_relative_to(self.root):
-            raise ValueError("Path escapes the artifact root")
+        path = self.resolve_input(name)
         if not path.is_file():
-            raise ValueError("Expected a regular file")
+            raise ArtifactError("not_a_file", "Expected a regular file")
         if path.stat().st_size > self.max_bytes:
-            raise ValueError(f"File exceeds {self.max_bytes} bytes")
+            raise ArtifactError("artifact_too_large", f"File exceeds {self.max_bytes} bytes")
         return path
 
     def evidence(self, name: str) -> dict:
