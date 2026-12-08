@@ -74,6 +74,30 @@ compatibilidade com todo sistema operacional ou política corporativa.
 
 ## Integração com SpikerCode
 
+### Windows sem uv ou Python externo (recomendado para o erro 448)
+
+Baixe o ZIP na seção Windows acima, extraia tudo e execute `configurar-mcp.cmd`.
+
+> [!TIP]
+> **SpikerCode — pacote independente para Windows x64**
+>
+> **Nome do servidor:** `get-offsets`
+>
+> **Tipo de conexão:** `Local (comando stdio)`
+>
+> **Comando e argumentos:** cole a linha entre aspas exibida por `configurar-mcp.cmd`.
+> Ela aponta para `get-offsets.exe` na pasta que você escolheu, sem `uvx`, `python` ou `--root`.
+>
+> **Pasta de trabalho:** deixe vazio.
+>
+> **Variáveis de ambiente:** deixe vazio.
+>
+> Clique em **Salvar** e peça à IA para chamar `capabilities`.
+
+O mesmo gerador cria um `mcp.json` com o caminho correto para clientes que aceitam esse formato.
+
+### Alternativa com uv (Windows, Linux e macOS)
+
 Na janela **Adicionar Servidor MCP**, que salva no `opencode.jsonc`, use o card:
 
 > [!TIP]
