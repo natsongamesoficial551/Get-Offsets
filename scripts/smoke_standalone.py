@@ -1,6 +1,7 @@
 """Exercise the frozen server with no Python/uv executable discovery available."""
 
 import asyncio
+import ctypes
 import json
 import os
 import sys
@@ -34,6 +35,11 @@ async def check(executable: Path) -> None:
                 "path": "code.bin", "file_offset": 0, "size": 1,
                 "architecture": "x64"})).structured_content
             assert decoded["instructions"][0]["mnemonic"] == "ret"
+            marker = ctypes.create_string_buffer(b"LIVE_MEMORY_TEST")
+            memory = (await client.call_tool("read_process_memory", {
+                "pid": os.getpid(), "address": hex(ctypes.addressof(marker)), "size": ctypes.sizeof(marker)})).structured_content
+            assert memory["status"] == "read" and memory["complete"], memory
+            assert bytes.fromhex(memory["hex"]) == marker.raw
             captured = (await client.call_tool("capture_process_dump", {
                 "pid": os.getpid(), "max_megabytes": 16})).structured_content
             assert captured["status"] == "captured", captured
@@ -41,7 +47,8 @@ async def check(executable: Path) -> None:
                 "path": captured["dump"]["path"]})).structured_content
             assert dump["format"] == "minidump"
             print(json.dumps({"version": caps["version"], "standalone": True,
-                              "python_or_uv_on_path": False, "read_hex": data["hex"]}))
+                              "python_or_uv_on_path": False, "read_hex": data["hex"],
+                              "live_read": memory["status"], "live_bytes": memory["bytes_read"]}))
 
 
 if __name__ == "__main__":

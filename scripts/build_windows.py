@@ -78,6 +78,9 @@ def build(output: Path, work: Path) -> Path:
     with archive.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     archive.with_suffix(".zip.sha256").write_text(f"{digest}  {archive.name}\n", encoding="ascii")
+    stable = output / "get-offsets-windows-x64.zip"
+    shutil.copy2(archive, stable)
+    stable.with_suffix(".zip.sha256").write_text(f"{digest}  {stable.name}\n", encoding="ascii")
     return archive
 
 

@@ -8,8 +8,10 @@ offline. Python 3.11+, SDK oficial MCP 2.x, transporte stdio.
 
 ## Windows: pacote independente de uv e Python
 
-Para Windows 10/11 x64, baixe `get-offsets-0.4.0-windows-x64.zip` em
+Para Windows 10/11 x64, baixe `get-offsets-0.4.1-windows-x64.zip` em
 [Releases](https://github.com/natsongamesoficial551/Get-Offsets/releases/latest).
+O [link fixo do pacote Windows](https://github.com/natsongamesoficial551/Get-Offsets/releases/latest/download/get-offsets-windows-x64.zip)
+aponta para a distribuição mais recente e pode ser mantido no guia entre atualizações.
 O pacote contém o runtime Python e as bibliotecas; não usa o Python gerenciado do uv.
 
 1. Extraia o **ZIP inteiro** para qualquer pasta acessível à sua conta.
@@ -26,6 +28,27 @@ Essa distribuição elimina a dependência do link de Python do uv envolvida no 
 Não garante execução em todas as máquinas: o alvo é Windows 10/11 x64, e políticas da máquina
 podem bloquear programas. O executável não tem assinatura digital. ARM64/x86 e Windows antigos
 não estão certificados por esse pacote. O método `uvx` abaixo continua disponível para outros ambientes.
+
+### Atualizar sem mudar o cadastro do SpikerCode
+
+A versão 0.4.1 adiciona leitura ao vivo e mantém o mesmo `get-offsets.exe`, pasta `_internal`,
+gerador e campos de integração. Interrompa o servidor antes de substituir os arquivos e extraia
+o pacote novo para a **mesma pasta**. Mantendo o caminho, o comando salvo na IDE continua igual.
+Não precisa trocar para uv, instalar Python ou adicionar argumentos/variáveis de ambiente.
+
+### Ler memória ao vivo
+
+Use `list_processes` para escolher o PID e `read_process_memory(pid, address, size)` para ler
+um endereço virtual conhecido. `address` aceita inteiro decimal ou string hexadecimal como
+`"0x1234"`; `size` fica entre 1 e 4096 bytes. Isso lê diretamente o processo atual, sem criar dump.
+
+Confira `status`, `complete`, `bytes_read` e `hex`. Uma leitura parcial retorna apenas os bytes
+realmente obtidos, nunca dados zerados para preencher a parte ausente. `access_denied`,
+`open_process_failed`, `read_failed` e `partial_read` são resultados possíveis.
+A ferramenta solicita somente `PROCESS_VM_READ`, não escreve memória, não muda privilégios
+e não contorna proteções. A leitura não identifica o significado de um campo nem garante que
+um endereço continuará válido na chamada seguinte. A capacidade `runtime_validation` continua
+`false` por esse motivo; `read_process_memory` informa separadamente se a leitura está disponível.
 
 ## Cobertura real da versão 0.4
 
@@ -50,7 +73,7 @@ Os testes incluídos são sintéticos; nenhum jogo comercial foi certificado nes
 O Brawlhalla utiliza artefatos Adobe AIR/SWF. Analisar apenas o EXE não revela automaticamente
 os campos de objetos da VM. Não use o fluxo IL2CPP sem os artefatos de um jogo desse motor.
 
-1. Atualize o pacote independente para **0.4.0**; a versão 0.3.x não possui captura de processos.
+1. Atualize o pacote independente para **0.4.1**; a versão 0.3.x não possui captura de processos.
 2. Com o jogo aberto, peça `list_processes(name_filter="Brawlhalla")` e escolha o PID correto.
    Launchers podem ter processos filhos; nome/PID não garantem permissão de leitura.
 3. Chame `capture_process_dump(pid=PID)` para um minidump normal. Esse modo captura somente
@@ -100,10 +123,10 @@ WinGet, siga a [instalação oficial do uv](https://docs.astral.sh/uv/getting-st
 O mesmo comando de servidor funciona em Windows, Linux e macOS com uv disponível:
 
 ```text
-uvx --python 3.13 --from https://github.com/natsongamesoficial551/Get-Offsets/archive/refs/tags/v0.4.0.zip get-offsets
+uvx --python 3.13 --from https://github.com/natsongamesoficial551/Get-Offsets/archive/refs/tags/v0.4.1.zip get-offsets
 ```
 
-A URL fixa a versão 0.4.0. Atualizações futuras usam outra tag, sem trocar de pasta ou usuário.
+A URL fixa a versão 0.4.1. Atualizações futuras usam outra tag, sem trocar de pasta ou usuário.
 O uv baixa o pacote do GitHub e gerencia seu cache; não se trata de uma publicação no npm/PyPI.
 Se o runtime Python solicitado não estiver disponível, o uv pode baixá-lo conforme suas configurações.
 Sem suporte de rede/permissão da máquina, a instalação ainda pode falhar; não há promessa de
@@ -138,7 +161,7 @@ O mesmo gerador cria um `mcp.json` com o caminho correto para clientes que aceit
 Na janela **Adicionar Servidor MCP**, que salva no `opencode.jsonc`, use o card:
 
 > [!TIP]
-> **SpikerCode — integração portátil (v0.4.0)**
+> **SpikerCode — integração portátil (v0.4.1)**
 >
 > **Nome do servidor**
 > ```text
@@ -152,7 +175,7 @@ Na janela **Adicionar Servidor MCP**, que salva no `opencode.jsonc`, use o card:
 >
 > **Comando e argumentos** — uma linha, igual em todos os computadores com uv:
 > ```text
-> uvx --python 3.13 --from https://github.com/natsongamesoficial551/Get-Offsets/archive/refs/tags/v0.4.0.zip get-offsets
+> uvx --python 3.13 --from https://github.com/natsongamesoficial551/Get-Offsets/archive/refs/tags/v0.4.1.zip get-offsets
 > ```
 >
 > **Pasta de trabalho (opcional)**
@@ -209,7 +232,7 @@ Clientes que usam `mcpServers` podem usar [examples/mcp.json](examples/mcp.json)
       "command": "uvx",
       "args": [
         "--python", "3.13",
-        "--from", "https://github.com/natsongamesoficial551/Get-Offsets/archive/refs/tags/v0.4.0.zip",
+        "--from", "https://github.com/natsongamesoficial551/Get-Offsets/archive/refs/tags/v0.4.1.zip",
         "get-offsets"
       ]
     }
@@ -319,6 +342,7 @@ build de desenvolvimento sem criptografia. Não há acesso direto ao dispositivo
 | --- | --- |
 | `capabilities` | Cobertura, limites e presença do decodificador |
 | `list_processes` | Encontrar PIDs Windows por filtro de nome |
+| `read_process_memory` | Ler 1..4096 bytes ao vivo de um endereço virtual conhecido |
 | `capture_process_dump` | Coleta diagnóstica Windows em processo separado, com limites e manifesto |
 | `inspect_swf` | Inspecionar FWS/CWS e localizar blocos ABC, sem inferir campos em memória |
 | `discover_build` | Inventário limitado e pistas de motor, sem assumir o pareamento |

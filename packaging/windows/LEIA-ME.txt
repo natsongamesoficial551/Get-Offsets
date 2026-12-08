@@ -17,6 +17,11 @@ os limites. O dump nao identifica automaticamente campos de objetos nem offsets 
 Para Brawlhalla/AIR, tambem ha inspect_swf para localizar blocos ABC, sem decodifica-los.
 Nenhuma protecao e contornada. Se o Windows negar acesso, a ferramenta informa essa condicao.
 
+Versao 0.4.1: read_process_memory le bytes ao vivo por PID e endereco conhecido,
+com limite de 4096 bytes por chamada. Nao escreve memoria nem identifica campos automaticamente.
+Para atualizar sem mudar a integracao, pare o servidor e extraia o pacote na mesma pasta.
+O nome get-offsets.exe e o comando ja cadastrado permanecem iguais.
+
 O servidor cria sua pasta de dados automaticamente. Use capabilities e depois
 select_artifact_directory para escolher outra pasta de analise existente.
 Se mover esta pasta, execute configurar-mcp.cmd novamente e atualize o comando na IDE.

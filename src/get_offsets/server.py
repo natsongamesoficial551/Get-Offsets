@@ -1,6 +1,7 @@
 """MCP stdio entry point. stdout is reserved for the protocol."""
 
 import argparse
+import inspect
 import json
 import os
 import sys
@@ -49,6 +50,10 @@ WORKFLOW = """Get-Offsets: evidence-first analysis of local artifacts.
 9. Cite source hash, parser, line/position, address kind and unresolved assumptions in the answer.
    Parsed offsets are observations, not proof of runtime correctness. Zero RVAs may be unresolved.
 For a Windows running process use list_processes with an explicit name filter, then
+read_process_memory for a caller-supplied virtual address (1..4096 bytes, hex string preferred).
+This is a live read, not a dump file position. Verify status/complete/bytes_read, never pad missing
+bytes or infer field meaning. Process exit, address changes and access denial are possible.
+For a diagnostic dump use
 capture_process_dump with the selected PID. Normal dumps contain only partial memory;
 full_memory=True requests accessible memory within size/time limits. Access denial is a result,
 not an instruction to evade protection. Never change security settings or enable debug privilege.
@@ -64,7 +69,7 @@ No network, shell commands, protection circumvention or arbitrary executable sel
 
 def create_server(ws: Workspace, dumper: pipeline.Dumper | None = None,
                   allow_root_selection: bool = False) -> MCPServer:
-    server = MCPServer("Get-Offsets", version="0.4.0", instructions=WORKFLOW)
+    server = MCPServer("Get-Offsets", version="0.4.1", instructions=WORKFLOW)
     selection_lock = RLock()
     readonly = ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                                idempotentHint=True, openWorldHint=False)
@@ -92,20 +97,24 @@ def create_server(ws: Workspace, dumper: pipeline.Dumper | None = None,
         @wraps(fn)
         def guarded(*args, **kwargs):
             return invoke_with_errors(fn, args, kwargs)
-        guarded.__doc__ = (fn.__doc__ or "") + (
-            "\nPaths must stay inside artifact_root from capabilities; use relative paths. "
-            "Check status='rejected' and follow recovery before retrying.")
+        path_parameters = {"path", "directory", "snapshot_path", "binary_path", "metadata_path",
+                           "old_path", "new_path"}
+        suffix = "\nCheck the returned status and follow recovery before retrying."
+        if path_parameters.intersection(inspect.signature(fn).parameters):
+            suffix += " Paths must stay inside artifact_root from capabilities; use relative paths."
+        guarded.__doc__ = (fn.__doc__ or "") + suffix
         return guarded
 
     @server.tool(annotations=readonly, structured_output=True)
     @explain_input_errors
     def capabilities() -> dict[str, Any]:
         """List implemented adapters, limits and address semantics before choosing a workflow."""
-        return {"version": "0.4.0", "transport": "stdio", "binary_formats": ["PE", "ELF", "Mach-O", "minidump", "raw"],
+        return {"version": "0.4.1", "transport": "stdio", "binary_formats": ["PE", "ELF", "Mach-O", "minidump", "raw"],
                 "dump_adapters": ["il2cpp_cs", "json"], "artifact_root": str(ws.root),
                 "root_selection_enabled": allow_root_selection,
                 "max_file_bytes": ws.max_bytes, "max_dump_bytes": 32 * 1024 * 1024,
                 "capture_process_dump": sys.platform == "win32", "runtime_validation": False,
+                "read_process_memory": sys.platform == "win32", "max_live_read_bytes": 4096,
                 "process_capture": {"platform": "Windows", "normal_default": True,
                                     "full_memory_optional": True, "elevation_or_protection_bypass": False},
                 "il2cpp_dumper_configured": dumper is not None,
@@ -125,6 +134,18 @@ def create_server(ws: Workspace, dumper: pipeline.Dumper | None = None,
     def list_processes(name_filter: str) -> dict[str, Any]:
         """Find Windows process PIDs by name, e.g. Brawlhalla. Does not establish read access."""
         return process_capture.list_processes(name_filter)
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                            idempotentHint=False, openWorldHint=False),
+                 structured_output=True)
+    @explain_input_errors
+    def read_process_memory(pid: int, address: int | str, size: int = 64) -> dict[str, Any]:
+        """Read 1..4096 live bytes from a Windows process at a supplied virtual address.
+
+        Prefer a hex address string, e.g. 0x1234. Returns only bytes actually read and explicit
+        access/partial-read failures. No writes, elevation, injection or protection circumvention.
+        """
+        return process_capture.read_memory(pid, address, size)
 
     @server.tool(annotations=readonly, structured_output=True)
     @explain_input_errors

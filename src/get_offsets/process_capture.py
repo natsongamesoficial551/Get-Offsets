@@ -14,6 +14,59 @@ from pathlib import Path
 from .workspace import Workspace
 
 
+def parse_address(address: int | str, size: int) -> int:
+    if type(size) is not int or not 1 <= size <= 4096:
+        raise ValueError("Read size must be 1..4096 bytes")
+    if isinstance(address, str):
+        text = address.strip()
+        try:
+            address = int(text, 16 if text.lower().startswith("0x") else 10)
+        except ValueError as exc:
+            raise ValueError("Address must be a decimal integer or hexadecimal string such as 0x1234") from exc
+    if type(address) is not int or not 0 <= address < 2**64 or address + size > 2**64:
+        raise ValueError("Read range must fit unsigned 64-bit address space")
+    return address
+
+
+def read_memory(pid: int, address: int | str, size: int = 64) -> dict:
+    """Read a bounded live address range without writing, injecting or changing privileges."""
+    value = parse_address(address, size)
+    if type(pid) is not int or not 0 < pid < 2**32 or pid == os.getpid():
+        raise ValueError("Provide a target PID different from the MCP server")
+    if sys.platform != "win32":
+        return {"status": "unsupported_platform", "required": "Windows"}
+    if value + size > 2 ** (ctypes.sizeof(ctypes.c_void_p) * 8):
+        raise ValueError("Address is outside this reader's pointer width")
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.ReadProcessMemory.argtypes = [wintypes.HANDLE, ctypes.c_void_p, ctypes.c_void_p,
+                                        ctypes.c_size_t, ctypes.POINTER(ctypes.c_size_t)]
+    kernel.ReadProcessMemory.restype = wintypes.BOOL
+    identity = {"pid": pid, "runtime_va": value, "address_hex": hex(value), "requested_bytes": size}
+    handle = kernel.OpenProcess(0x0010, False, pid)  # PROCESS_VM_READ only
+    if not handle:
+        error = ctypes.get_last_error()
+        return {**identity, "status": "access_denied" if error == 5 else "open_process_failed",
+                "bytes_read": 0, "hex": "", "complete": False, "win32_error": error,
+                "message": ctypes.FormatError(error)}
+    try:
+        buffer, count = ctypes.create_string_buffer(size), ctypes.c_size_t()
+        success = kernel.ReadProcessMemory(handle, ctypes.c_void_p(value), buffer,
+                                            size, ctypes.byref(count))
+        error = ctypes.get_last_error() if not success else 0
+        n = min(count.value, size)
+        complete = bool(success) and n == size
+        return {**identity, "status": "read" if complete else "partial_read" if n else "read_failed",
+                "bytes_read": n, "hex": buffer.raw[:n].hex(" "), "complete": complete,
+                "win32_error": error, "message": ctypes.FormatError(error) if error else "",
+                "read_at_utc": datetime.now(UTC).isoformat(), "layout_semantics_validated": False,
+                "note": "Live bytes at the supplied address; not proof of a game field or a stable pointer"}
+    finally:
+        kernel.CloseHandle(handle)
+
+
 def list_processes(name_filter: str) -> dict:
     if sys.platform != "win32":
         return {"status": "unsupported_platform", "required": "Windows"}

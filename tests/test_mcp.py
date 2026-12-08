@@ -13,7 +13,7 @@ TOOLS = {"capabilities", "inspect_binary", "scan_signature", "read_hex", "resolv
          "query_offsets", "compare_offsets", "discover_build", "import_apk",
          "run_il2cpp_dump", "validate_offsets", "import_ipa", "analyze_executable",
          "extract_pe_symbols", "search_strings", "disassemble", "select_artifact_directory",
-         "list_processes", "capture_process_dump", "inspect_swf"}
+         "list_processes", "capture_process_dump", "inspect_swf", "read_process_memory"}
 
 
 def test_protocol():
@@ -40,7 +40,7 @@ def test_protocol():
             assert "Copy" in error.structured_content["recovery"]
             missing = await client.call_tool("inspect_binary", {"path": "absent.exe"})
             assert missing.structured_content["error"]["code"] == "artifact_not_found"
-            assert (await client.call_tool("capabilities", {})).structured_content["version"] == "0.4.0"
+            assert (await client.call_tool("capabilities", {})).structured_content["version"] == "0.4.1"
     asyncio.run(scenario())
 
 
