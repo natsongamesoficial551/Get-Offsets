@@ -6,7 +6,7 @@ offline. Python 3.11+, SDK oficial MCP 2.x, transporte stdio.
 
 [Configurar pelo formulário do SpikerCode](#integração-com-spikercode).
 
-## Cobertura real da versão 0.2
+## Cobertura real da versão 0.3
 
 | Entrada | Implementado | Limite |
 | --- | --- | --- |
@@ -22,44 +22,41 @@ dump para IL2CPP. Não promete obter todos os offsets de todos os jogos.
 Não captura memória de processos nem comprova comportamento em execução.
 Os testes incluídos são sintéticos; nenhum jogo comercial foi certificado nesta versão.
 
-## Instalar e conectar
+## Instalar e conectar — sem caminhos fixos
+
+Instale **uv** uma vez por computador. Ele disponibiliza `uvx`, que prepara o ambiente
+Python isolado e as dependências do MCP. Não é necessário clonar o repositório,
+criar `.venv`, instalar o MCP no PyPI nem ter Git instalado para o comando abaixo.
+A primeira inicialização precisa de internet e pode demorar mais enquanto baixa os pacotes.
+
+No Windows, com WinGet disponível:
 
 ```powershell
-git clone https://github.com/natsongamesoficial551/Get-Offsets.git
-cd Get-Offsets
-python -m venv .venv
-.venv/Scripts/python -m pip install -e ".[dev]"
-.venv/Scripts/get-offsets --root C:/artefatos
+winget install --id=astral-sh.uv -e
 ```
 
-No Linux/macOS, use `.venv/bin/python` e `.venv/bin/get-offsets`.
-A pasta de artefatos precisa existir. O servidor aguarda mensagens MCP em stdin.
-`GET_OFFSETS_ROOT` também configura a raiz. Os caminhos das ferramentas são relativos a ela.
+Depois de instalar, **feche e abra a IDE** para ela receber o PATH atualizado.
+Confira `uvx --version` em um terminal novo. Para outros sistemas ou computadores sem
+WinGet, siga a [instalação oficial do uv](https://docs.astral.sh/uv/getting-started/installation/).
 
-Exemplo para clientes que usam `mcpServers`; substitua os caminhos absolutos:
+O mesmo comando de servidor funciona em Windows, Linux e macOS com uv disponível:
 
-```json
-{
-  "mcpServers": {
-    "get-offsets": {
-      "command": "C:/caminho/Get-Offsets/.venv/Scripts/get-offsets.exe",
-      "args": ["--root", "C:/artefatos"]
-    }
-  }
-}
+```text
+uvx --python 3.13 --from https://github.com/natsongamesoficial551/Get-Offsets/archive/refs/tags/v0.3.0.zip get-offsets
 ```
 
-Qualquer cliente com MCP stdio pode chamar as ferramentas; suporte a prompts e recursos varia.
-O MCP não precisa de chave de API. O provedor do modelo é configurado no cliente.
+A URL fixa a versão 0.3.0. Atualizações futuras usam outra tag, sem trocar de pasta ou usuário.
+O uv baixa o pacote do GitHub e gerencia seu cache; não se trata de uma publicação no npm/PyPI.
+Se o runtime Python solicitado não estiver disponível, o uv pode baixá-lo conforme suas configurações.
+Sem suporte de rede/permissão da máquina, a instalação ainda pode falhar; não há promessa de
+compatibilidade com todo sistema operacional ou política corporativa.
 
 ## Integração com SpikerCode
 
-Use a janela **Adicionar Servidor MCP**, que salva a configuração no `opencode.jsonc`.
-O exemplo abaixo considera o projeto instalado em `C:\Tools\Get-Offsets` e os arquivos
-para análise em `C:\GameArtifacts`. Se usar outras pastas, ajuste os caminhos nos campos.
+Na janela **Adicionar Servidor MCP**, que salva no `opencode.jsonc`, use o card:
 
 > [!TIP]
-> **SpikerCode — Adicionar Servidor MCP**
+> **SpikerCode — integração portátil (v0.3.0)**
 >
 > **Nome do servidor**
 > ```text
@@ -71,71 +68,101 @@ para análise em `C:\GameArtifacts`. Se usar outras pastas, ajuste os caminhos n
 > Local (comando stdio)
 > ```
 >
-> **Comando e argumentos** — cole tudo em uma linha:
+> **Comando e argumentos** — uma linha, igual em todos os computadores com uv:
 > ```text
-> C:\Tools\Get-Offsets\.venv\Scripts\python.exe -m get_offsets.server --root C:\GameArtifacts
+> uvx --python 3.13 --from https://github.com/natsongamesoficial551/Get-Offsets/archive/refs/tags/v0.3.0.zip get-offsets
 > ```
 >
 > **Pasta de trabalho (opcional)**
 >
-> Deixe vazio. O comando usa caminhos absolutos e funciona sem definir uma pasta de trabalho.
+> Deixe vazio.
 >
 > **Variáveis de ambiente (opcional, CHAVE=VALOR por linha)**
 >
-> Deixe vazio inicialmente. Não é necessário token de API para o MCP.
+> Deixe vazio para usar a pasta automática. Não precisa de token de API do MCP.
 >
-> Clique em **Salvar** e habilite o servidor, caso apareça um interruptor.
-> Depois, peça à IA:
+> Clique em **Salvar**. Depois peça:
 >
-> Use a ferramenta capabilities do servidor get-offsets e informe a versão e se está conectado.
+> Use capabilities do get-offsets. Informe versão, artifact_root e root_selection_enabled.
 
-<details>
-<summary>Primeira instalação no Windows, nos caminhos usados pelo card</summary>
+### Escolher qualquer pasta de análise
 
-Com Git e Python 3.11 ou superior instalados, execute no PowerShell:
+O MCP cria automaticamente sua pasta de dados, sem depender de onde a IDE foi aberta:
 
-```powershell
-New-Item -ItemType Directory -Force C:\Tools, C:\GameArtifacts | Out-Null
-git clone https://github.com/natsongamesoficial551/Get-Offsets.git C:\Tools\Get-Offsets
-Set-Location C:\Tools\Get-Offsets
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install .
-```
+| Sistema | Pasta padrão |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%/GetOffsets/artifacts` |
+| macOS | `~/Library/Application Support/GetOffsets/artifacts` |
+| Linux | `$XDG_DATA_HOME/GetOffsets/artifacts`, ou `~/.local/share/GetOffsets/artifacts` |
 
-Se o repositório já estiver clonado nessa pasta, use a instalação existente.
-O comando do formulário precisa apontar para o Python do ambiente `.venv` instalado.
+Você não precisa criar essas pastas manualmente. Peça à IA:
 
-</details>
+> Use select_artifact_directory para selecionar a pasta absoluta onde estão meus arquivos.
+> Depois confirme capabilities e analise o arquivo pelo caminho relativo dentro dessa pasta.
 
-O formulário cadastra o comando que inicia o servidor; a instalação Python acima precisa
-estar concluída. A própria IDE inicia o MCP, sem exigir outro terminal aberto.
-A resposta de `capabilities` deve indicar a versão `0.2.1` nesta versão do projeto.
-Nas ferramentas, use caminhos relativos a `C:\GameArtifacts`, como `MeuJogo/GameAssembly.dll`.
+Por exemplo, quem escolhe `D:/Jogos/Minha build` pode analisar `MeuJogo.exe` sem copiá-lo
+para uma pasta com nome fixo. A pasta escolhida precisa existir e estar acessível à sua conta.
+A seleção vale somente para a sessão do servidor; reiniciar volta à pasta automática.
+Chamadas são serializadas durante a seleção para não misturar raízes em análises simultâneas.
 
-Se aparecer **O sistema não pode encontrar o caminho especificado**, confira se a instalação
-foi concluída e se existem tanto `C:\Tools\Get-Offsets\.venv\Scripts\python.exe` quanto
-`C:\GameArtifacts`. Deixar a pasta de trabalho vazia não cria esses caminhos automaticamente.
-
-Se a conexão funciona mas uma ferramenta rejeita o arquivo, verifique `artifact_root` em
-`capabilities`. Por exemplo, com raiz `C:\GameArtifacts`, um EXE em `AppData` precisa primeiro
-ser copiado para essa raiz com as ferramentas de arquivos do cliente. Depois use um caminho
-como `MeuJogo/MeuJogo.exe`. Uma pasta de saída em Downloads não muda a raiz do MCP.
-Na versão 0.2.1, rejeições esperadas retornam `status: rejected`, código, raiz e orientação
-de recuperação. Isso é uma rejeição de entrada, mesmo quando a chamada MCP chegou ao servidor;
-não significa análise concluída. Não repita o mesmo caminho nem tente mudar o nome da ferramenta.
-
-Para gerar dumps IL2CPP, siga [Habilitar a geração de dump IL2CPP](#habilitar-a-geração-de-dump-il2cpp).
-Depois de instalar e configurar o decodificador, você pode preencher **Variáveis de ambiente**
-com esta linha, ajustando para o caminho real do executável:
+Para fixar uma pasta entre reinícios, acrescente ao comando:
 
 ```text
-GET_OFFSETS_IL2CPP_DUMPER=C:\Tools\Il2CppDumper\Il2CppDumper.exe
+--root "D:/Jogos/Minha build"
 ```
 
-Sem esse decodificador, as ferramentas de análise continuam disponíveis;
-`run_il2cpp_dump` retorna `tool_not_configured`.
-Outros clientes com formulário de servidor MCP local podem usar os mesmos campos de
-comando, argumentos e pasta de trabalho, conforme o formato aceito pelo cliente.
+Ou configure `GET_OFFSETS_ROOT` nas variáveis de ambiente do formulário.
+Quando há `--root`/`GET_OFFSETS_ROOT` explícito, `select_artifact_directory` fica bloqueado
+para preservar esse limite. O MCP continua rejeitando caminhos fora da raiz selecionada.
+A pasta de trabalho da IDE continua opcional em ambos os modos.
+
+### Outros clientes MCP
+
+Clientes que usam `mcpServers` podem usar [examples/mcp.json](examples/mcp.json):
+
+```json
+{
+  "mcpServers": {
+    "get-offsets": {
+      "command": "uvx",
+      "args": [
+        "--python", "3.13",
+        "--from", "https://github.com/natsongamesoficial551/Get-Offsets/archive/refs/tags/v0.3.0.zip",
+        "get-offsets"
+      ]
+    }
+  }
+}
+```
+
+O cliente precisa suportar MCP stdio. O provedor do modelo continua configurado no cliente.
+Para o decodificador IL2CPP opcional, veja a próxima seção e configure
+`GET_OFFSETS_IL2CPP_DUMPER` com o caminho real da instalação local.
+
+### Diagnóstico de instalação
+
+- `uvx` não encontrado: instale uv, confira o PATH e reinicie a IDE.
+- Download inicial lento: aguarde o primeiro preparo e ajuste o timeout inicial do cliente se necessário.
+- Não encontra o caminho: remova do cadastro antigo os caminhos para `C:/Tools/...` e uma pasta de trabalho inexistente.
+- `status: rejected`: veja `error.code` e `recovery`; selecione a pasta correta ou use um caminho relativo à raiz atual.
+- Retorno cortado: verifique o limite de saída das ferramentas no cliente. No teste com SpikerCode, 32 KB/200 linhas permitiram os relatórios usados sem corte.
+
+### Instalação manual alternativa
+
+Para quem prefere gerenciar Python e uma cópia local, escolha qualquer pasta para clonar:
+
+```powershell
+git clone https://github.com/natsongamesoficial551/Get-Offsets.git
+cd Get-Offsets
+python -m venv .venv
+.venv/Scripts/python -m pip install .
+.venv/Scripts/get-offsets
+```
+
+No Linux/macOS, use `.venv/bin/python` e `.venv/bin/get-offsets`.
+No formulário, informe o caminho absoluto do Python dessa instalação com os argumentos
+`-m get_offsets.server`. A pasta de trabalho pode continuar vazia.
+Instalações 0.2.x antigas precisam ser atualizadas para usar a inicialização sem `--root`.
 
 ## Habilitar a geração de dump IL2CPP
 
@@ -210,6 +237,7 @@ build de desenvolvimento sem criptografia. Não há acesso direto ao dispositivo
 | --- | --- |
 | `capabilities` | Cobertura, limites e presença do decodificador |
 | `discover_build` | Inventário limitado e pistas de motor, sem assumir o pareamento |
+| `select_artifact_directory` | Selecionar a pasta de análise da sessão quando a raiz não foi fixada |
 | `analyze_executable` | PE, cabeçalho CLR, imports e ponto de entrada |
 | `extract_pe_symbols` | Snapshot com exports e slots IAT, associado ao hash do PE |
 | `import_apk`, `import_ipa` | Importar somente os artefatos selecionados para uma pasta nova |

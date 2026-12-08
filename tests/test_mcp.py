@@ -12,7 +12,7 @@ EXAMPLES = Path(__file__).parents[1] / "examples" / "artifacts"
 TOOLS = {"capabilities", "inspect_binary", "scan_signature", "read_hex", "resolve_rel32",
          "query_offsets", "compare_offsets", "discover_build", "import_apk",
          "run_il2cpp_dump", "validate_offsets", "import_ipa", "analyze_executable",
-         "extract_pe_symbols", "search_strings", "disassemble"}
+         "extract_pe_symbols", "search_strings", "disassemble", "select_artifact_directory"}
 
 
 def test_protocol():
@@ -39,7 +39,33 @@ def test_protocol():
             assert "Copy" in error.structured_content["recovery"]
             missing = await client.call_tool("inspect_binary", {"path": "absent.exe"})
             assert missing.structured_content["error"]["code"] == "artifact_not_found"
-            assert (await client.call_tool("capabilities", {})).structured_content["version"] == "0.2.1"
+            assert (await client.call_tool("capabilities", {})).structured_content["version"] == "0.3.0"
+    asyncio.run(scenario())
+
+
+def test_root_selection(tmp_path):
+    first, second = tmp_path / "initial", tmp_path / "another folder with spaces"
+    first.mkdir()
+    second.mkdir()
+    (second / "sample.bin").write_bytes(b"abcd")
+
+    async def scenario():
+        async with Client(create_server(Workspace(first), allow_root_selection=True)) as client:
+            selected = await client.call_tool("select_artifact_directory", {"directory": str(second)})
+            assert selected.structured_content["status"] == "selected"
+            result = await client.call_tool("read_hex", {"path": "sample.bin", "file_offset": 0, "size": 4})
+            assert result.structured_content["hex"] == "61 62 63 64"
+            caps = (await client.call_tool("capabilities", {})).structured_content
+            assert caps["artifact_root"] == str(second.resolve())
+            bad = await client.call_tool("select_artifact_directory", {"directory": "relative"})
+            assert bad.structured_content["status"] == "rejected"
+            missing = await client.call_tool("select_artifact_directory", {"directory": str(tmp_path / "missing")})
+            assert missing.structured_content["status"] == "rejected"
+            assert (await client.call_tool("capabilities", {})).structured_content["artifact_root"] == str(second.resolve())
+        async with Client(create_server(Workspace(first))) as client:
+            locked = await client.call_tool("select_artifact_directory", {"directory": str(second)})
+            assert locked.structured_content["status"] == "root_locked"
+            assert (await client.call_tool("capabilities", {})).structured_content["artifact_root"] == str(first.resolve())
     asyncio.run(scenario())
 
 

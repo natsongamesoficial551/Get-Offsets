@@ -4,6 +4,8 @@ import argparse
 import json
 import os
 from functools import wraps
+from pathlib import Path
+from threading import RLock
 from typing import Any
 
 import pefile
@@ -11,12 +13,14 @@ from elftools.common.exceptions import ELFError
 from mcp.server import MCPServer
 from mcp.types import ToolAnnotations
 
-from . import binary, dumps, native, pipeline
+from . import binary, dumps, native, paths, pipeline
 from .workspace import ArtifactError, Workspace
 
 WORKFLOW = """Get-Offsets: evidence-first analysis of local artifacts.
 0. Paths MUST resolve inside artifact_root returned by capabilities. For a source elsewhere,
-   first copy it into that directory using the host's file tools, then pass a relative path.
+   use select_artifact_directory with its absolute parent directory when root selection is enabled,
+   or copy it into artifact_root using the host's file tools, then pass a relative path.
+   Root selection is session-only and applies to subsequent tool calls; recheck capabilities.
    Creating an output folder elsewhere does not change artifact_root. Never retry an unchanged
    outside-root path or rename tool namespaces to fix a rejected file operation.
    Expected input rejections return status='rejected' with an error code and recovery steps.
@@ -49,16 +53,17 @@ No network, shell commands, protection circumvention or arbitrary executable sel
 """
 
 
-def create_server(ws: Workspace, dumper: pipeline.Dumper | None = None) -> MCPServer:
-    server = MCPServer("Get-Offsets", version="0.2.1", instructions=WORKFLOW)
+def create_server(ws: Workspace, dumper: pipeline.Dumper | None = None,
+                  allow_root_selection: bool = False) -> MCPServer:
+    server = MCPServer("Get-Offsets", version="0.3.0", instructions=WORKFLOW)
+    selection_lock = RLock()
     readonly = ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                                idempotentHint=True, openWorldHint=False)
     creates_files = ToolAnnotations(readOnlyHint=False, destructiveHint=False,
                                     idempotentHint=False, openWorldHint=False)
 
-    def explain_input_errors(fn):
-        @wraps(fn)
-        def guarded(*args, **kwargs):
+    def invoke_with_errors(fn, args, kwargs):
+        with selection_lock:
             try:
                 return fn(*args, **kwargs)
             except (ArtifactError, FileNotFoundError, PermissionError, ValueError,
@@ -66,12 +71,18 @@ def create_server(ws: Workspace, dumper: pipeline.Dumper | None = None) -> MCPSe
                 code = exc.code if isinstance(exc, ArtifactError) else (
                     "permission_denied" if isinstance(exc, PermissionError) else
                     "artifact_not_found" if isinstance(exc, FileNotFoundError) else "invalid_input")
-                recovery = ("Copy the source file or build directory into artifact_root using the host's "
+                recovery = ("Select the source parent with select_artifact_directory if enabled, or "
+                            "Copy the source file or build directory into artifact_root using the host's "
                             "file tools, then retry with its relative path. Do not repeat the same "
                             "outside-root path.") if code == "outside_artifact_root" else (
                                 "Check the input, capabilities limits and relative path inside artifact_root.")
                 return {"status": "rejected", "error": {"code": code, "message": str(exc)[:500]},
                         "artifact_root": str(ws.root), "recovery": recovery}
+
+    def explain_input_errors(fn):
+        @wraps(fn)
+        def guarded(*args, **kwargs):
+            return invoke_with_errors(fn, args, kwargs)
         guarded.__doc__ = (fn.__doc__ or "") + (
             "\nPaths must stay inside artifact_root from capabilities; use relative paths. "
             "Check status='rejected' and follow recovery before retrying.")
@@ -81,8 +92,9 @@ def create_server(ws: Workspace, dumper: pipeline.Dumper | None = None) -> MCPSe
     @explain_input_errors
     def capabilities() -> dict[str, Any]:
         """List implemented adapters, limits and address semantics before choosing a workflow."""
-        return {"version": "0.2.1", "transport": "stdio", "binary_formats": ["PE", "ELF", "Mach-O", "raw"],
+        return {"version": "0.3.0", "transport": "stdio", "binary_formats": ["PE", "ELF", "Mach-O", "raw"],
                 "dump_adapters": ["il2cpp_cs", "json"], "artifact_root": str(ws.root),
+                "root_selection_enabled": allow_root_selection,
                 "max_file_bytes": ws.max_bytes, "max_dump_bytes": 32 * 1024 * 1024,
                 "capture_process_dump": False, "runtime_validation": False,
                 "il2cpp_dumper_configured": dumper is not None,
@@ -94,6 +106,24 @@ def create_server(ws: Workspace, dumper: pipeline.Dumper | None = None) -> MCPSe
                              "unreal_mono_godot": "normalized_json_only",
                              "console": "no_acquisition_adapter"},
                 "scan_layout": "file", "workflow": WORKFLOW}
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False,
+                                            idempotentHint=True, openWorldHint=False),
+                 structured_output=True)
+    @explain_input_errors
+    def select_artifact_directory(directory: str) -> dict[str, Any]:
+        """Select an existing absolute artifact folder for this server session; disabled by explicit --root."""
+        nonlocal ws
+        if not allow_root_selection:
+            return {"status": "root_locked", "artifact_root": str(ws.root),
+                    "recovery": "This server was started with an explicit --root; use that directory."}
+        selected = Path(directory).expanduser()
+        if not selected.is_absolute():
+            raise ValueError("Select an absolute existing directory")
+        previous = str(ws.root)
+        ws = Workspace(selected, max_bytes=ws.max_bytes)
+        return {"status": "selected", "artifact_root": str(ws.root), "previous_root": previous,
+                "session_only": True, "note": "Use relative paths inside this folder for subsequent calls"}
 
     @server.tool(annotations=readonly, structured_output=True)
     @explain_input_errors
@@ -223,19 +253,18 @@ def create_server(ws: Workspace, dumper: pipeline.Dumper | None = None) -> MCPSe
 def main() -> None:
     parser = argparse.ArgumentParser(description="Local artifact analysis MCP (stdio)")
     parser.add_argument("--root", default=os.environ.get("GET_OFFSETS_ROOT"),
-                        help="Existing artifact directory; or set GET_OFFSETS_ROOT")
+                        help="Existing artifact directory (locks selection); default: automatic user data folder")
     parser.add_argument("--il2cpp-dumper", default=os.environ.get("GET_OFFSETS_IL2CPP_DUMPER"),
                         help="Trusted existing Il2CppDumper .exe or .dll (optional)")
     parser.add_argument("--dotnet", help="Absolute dotnet runtime path for a .dll decoder")
     args = parser.parse_args()
-    if not args.root:
-        parser.error("--root or GET_OFFSETS_ROOT is required")
     try:
-        ws = Workspace(args.root)
+        root, allow_selection = paths.prepare_workspace_root(args.root)
+        ws = Workspace(root)
         dumper = pipeline.Dumper.configure(args.il2cpp_dumper, args.dotnet) if args.il2cpp_dumper else None
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
-    create_server(ws, dumper).run(transport="stdio")
+    create_server(ws, dumper, allow_root_selection=allow_selection).run(transport="stdio")
 
 
 if __name__ == "__main__":
