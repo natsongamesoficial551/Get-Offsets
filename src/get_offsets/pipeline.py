@@ -80,6 +80,9 @@ def discover(ws: Workspace, directory: str = ".", limit: int = 5000) -> dict:
                     engine_evidence.append({"engine": "unreal_candidate", "path": name})
                 elif lower.endswith(".pck"):
                     engine_evidence.append({"engine": "godot_candidate", "path": name})
+                elif lower.endswith(".swf"):
+                    engine_evidence.append({"engine": "flash_air_candidate", "path": name,
+                                            "next_tool": "inspect_swf"})
             except (OSError, ValueError, pefile.PEFormatError, ELFError) as exc:
                 errors.append({"path": name, "error": str(exc)[:300]})
         if truncated:
@@ -343,6 +346,7 @@ def validate(ws: Workspace, snapshot_path: str, native: str,
     page = dumps.query(ws, snapshot_path, search, start=start, limit=limit)
     module = binary.inspect(ws, native)
     snapshot = dumps.load(ws, snapshot_path)
+    mapping_info = binary.layout(ws, native) if module["format"] == "minidump" else module
     build = snapshot.get("build")
     expected = build.get("binary", {}).get("sha256") if isinstance(build, dict) else None
     identity = "matched" if expected == module["source"]["sha256"] else (
@@ -356,7 +360,7 @@ def validate(ws: Workspace, snapshot_path: str, native: str,
         elif (kind == "rva" and model == "il2cppdumper_macho_text_relative"
               and module["format"] == "Mach-O" and module.get("preferred_base") is not None):
             kind, value = "va", module["preferred_base"] + value
-        mapping = binary.map_address(module, kind, value, module["source"]["size"])
+        mapping = binary.map_address(mapping_info, kind, value, module["source"]["size"])
         status = mapping["status"]
         if (status == "mapped" and entry["kind"] == "rva"
                 and (snapshot["adapter"] == "il2cpp_cs" or (

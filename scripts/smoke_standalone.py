@@ -34,6 +34,12 @@ async def check(executable: Path) -> None:
                 "path": "code.bin", "file_offset": 0, "size": 1,
                 "architecture": "x64"})).structured_content
             assert decoded["instructions"][0]["mnemonic"] == "ret"
+            captured = (await client.call_tool("capture_process_dump", {
+                "pid": os.getpid(), "max_megabytes": 16})).structured_content
+            assert captured["status"] == "captured", captured
+            dump = (await client.call_tool("inspect_binary", {
+                "path": captured["dump"]["path"]})).structured_content
+            assert dump["format"] == "minidump"
             print(json.dumps({"version": caps["version"], "standalone": True,
                               "python_or_uv_on_path": False, "read_hex": data["hex"]}))
 

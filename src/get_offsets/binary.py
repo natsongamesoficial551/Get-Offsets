@@ -6,7 +6,7 @@ import re
 import pefile
 from elftools.elf.elffile import ELFFile
 
-from . import macho
+from . import macho, minidumps
 from .workspace import Workspace
 
 
@@ -14,6 +14,8 @@ def layout(ws: Workspace, name: str) -> dict:
     path = ws.file(name)
     with path.open("rb") as stream:
         magic = stream.read(4)
+    if magic == b"MDMP":
+        return minidumps.layout(path)
     if magic in macho.MAGICS or magic in macho.FAT:
         return macho.layout(path)
     if magic[:2] == b"MZ":
@@ -59,7 +61,7 @@ def map_address(info: dict, kind: str, value: int, file_size: int) -> dict:
         candidates = [r for r in info["regions"]
                       if r["file_offset"] <= value < r["file_offset"] + r["file_size"]]
     elif kind in ("rva", "va"):
-        if info["format"] not in ("PE", "ELF", "Mach-O") or (
+        if info["format"] not in ("PE", "ELF", "Mach-O", "minidump") or (
                 kind == "rva" and info["format"] != "PE"):
             return {"status": "unsupported_address_space"}
         if info["format"] == "PE":
@@ -85,7 +87,8 @@ def map_address(info: dict, kind: str, value: int, file_size: int) -> dict:
                 else "unsupported_address_space"}
     if len(candidates) > 1:
         return {"status": "ambiguous_mapping"}
-    result["executable"] = bool(candidates and candidates[0].get("executable"))
+    result["executable"] = (None if info["format"] == "minidump"
+                            else bool(candidates and candidates[0].get("executable")))
     return result
 
 
@@ -102,13 +105,19 @@ def locate(info: dict, offset: int) -> dict:
                 out.update(rva=region["rva"] + delta,
                            preferred_va=info["preferred_base"] + region["rva"] + delta)
             else:
-                out["link_va"] = region["va"] + delta
+                key = "runtime_va" if info["format"] == "minidump" else "link_va"
+                out[key] = region["va"] + delta
             break
     return out
 
 
 def inspect(ws: Workspace, name: str) -> dict:
-    return {"source": ws.evidence(name), **layout(ws, name)}
+    info = layout(ws, name)
+    if info["format"] == "minidump":
+        info["region_count"] = len(info["regions"])
+        info["regions_truncated"] = len(info["regions"]) > 100
+        info["regions"] = info["regions"][:100]
+    return {"source": ws.evidence(name), **info}
 
 
 def compile_pattern(pattern: str) -> re.Pattern:

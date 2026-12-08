@@ -11,6 +11,12 @@ Python, uv, Git e permissoes de administrador nao sao necessarios para iniciar o
 O runtime Python e as bibliotecas estao incluidos no ZIP.
 O decodificador Il2CppDumper continua sendo uma dependencia externa opcional.
 
+Versao 0.4.0: list_processes e capture_process_dump permitem diagnostico de processos
+Windows acessiveis. O modo normal captura memoria parcial; o modo completo pode exceder
+os limites. O dump nao identifica automaticamente campos de objetos nem offsets estaveis.
+Para Brawlhalla/AIR, tambem ha inspect_swf para localizar blocos ABC, sem decodifica-los.
+Nenhuma protecao e contornada. Se o Windows negar acesso, a ferramenta informa essa condicao.
+
 O servidor cria sua pasta de dados automaticamente. Use capabilities e depois
 select_artifact_directory para escolher outra pasta de analise existente.
 Se mover esta pasta, execute configurar-mcp.cmd novamente e atualize o comando na IDE.

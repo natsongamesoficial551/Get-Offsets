@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import sys
 from functools import wraps
 from pathlib import Path
 from threading import RLock
@@ -13,7 +14,7 @@ from elftools.common.exceptions import ELFError
 from mcp.server import MCPServer
 from mcp.types import ToolAnnotations
 
-from . import binary, dumps, native, paths, pipeline
+from . import binary, dumps, native, paths, pipeline, process_capture, swf
 from .workspace import ArtifactError, Workspace
 
 WORKFLOW = """Get-Offsets: evidence-first analysis of local artifacts.
@@ -47,15 +48,23 @@ WORKFLOW = """Get-Offsets: evidence-first analysis of local artifacts.
    Static mapping proves byte availability only; it cannot prove function identity or field layout.
 9. Cite source hash, parser, line/position, address kind and unresolved assumptions in the answer.
    Parsed offsets are observations, not proof of runtime correctness. Zero RVAs may be unresolved.
-This version imports local APK/IPA artifacts and invokes a preconfigured offline IL2CPP decoder.
-It does not acquire process memory, attach to games, or interpret proprietary engine layouts.
+For a Windows running process use list_processes with an explicit name filter, then
+capture_process_dump with the selected PID. Normal dumps contain only partial memory;
+full_memory=True requests accessible memory within size/time limits. Access denial is a result,
+not an instruction to evade protection. Never change security settings or enable debug privilege.
+Captured minidump matches include runtime_va only for memory bytes actually present in the dump.
+Brawlhalla is an AIR/SWF candidate, not IL2CPP: capturing its process does not reconstruct
+ActionScript fields, AIR JIT objects or stable offsets. inspect_swf locates DoABC blocks only;
+ABC class/field decoding and AIR object layout reconstruction are not implemented.
+This version also imports local APK/IPA artifacts and invokes a preconfigured offline IL2CPP decoder.
+It does not interpret proprietary engine layouts or validate game field semantics at runtime.
 No network, shell commands, protection circumvention or arbitrary executable selection by tools.
 """
 
 
 def create_server(ws: Workspace, dumper: pipeline.Dumper | None = None,
                   allow_root_selection: bool = False) -> MCPServer:
-    server = MCPServer("Get-Offsets", version="0.3.1", instructions=WORKFLOW)
+    server = MCPServer("Get-Offsets", version="0.4.0", instructions=WORKFLOW)
     selection_lock = RLock()
     readonly = ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                                idempotentHint=True, openWorldHint=False)
@@ -92,20 +101,47 @@ def create_server(ws: Workspace, dumper: pipeline.Dumper | None = None,
     @explain_input_errors
     def capabilities() -> dict[str, Any]:
         """List implemented adapters, limits and address semantics before choosing a workflow."""
-        return {"version": "0.3.1", "transport": "stdio", "binary_formats": ["PE", "ELF", "Mach-O", "raw"],
+        return {"version": "0.4.0", "transport": "stdio", "binary_formats": ["PE", "ELF", "Mach-O", "minidump", "raw"],
                 "dump_adapters": ["il2cpp_cs", "json"], "artifact_root": str(ws.root),
                 "root_selection_enabled": allow_root_selection,
                 "max_file_bytes": ws.max_bytes, "max_dump_bytes": 32 * 1024 * 1024,
-                "capture_process_dump": False, "runtime_validation": False,
+                "capture_process_dump": sys.platform == "win32", "runtime_validation": False,
+                "process_capture": {"platform": "Windows", "normal_default": True,
+                                    "full_memory_optional": True, "elevation_or_protection_bypass": False},
                 "il2cpp_dumper_configured": dumper is not None,
-                "acquisition": ["local_directory", "local_apk", "unencrypted_development_ipa"],
+                "acquisition": ["local_directory", "local_apk", "unencrypted_development_ipa",
+                                "windows_process_minidump"],
                 "coverage": {"unity_il2cpp_pe_elf": "configured_external_decoder",
                              "windows_exe": "static_analysis_and_pe_symbols_not_universal_object_dump",
                              "android_apk": "offline_import_by_abi",
                              "ios_ipa": "offline_thin_unencrypted_macho_import",
+                             "air_swf": "container_inspection_no_runtime_object_offsets",
                              "unreal_mono_godot": "normalized_json_only",
                              "console": "no_acquisition_adapter"},
                 "scan_layout": "file", "workflow": WORKFLOW}
+
+    @server.tool(annotations=readonly, structured_output=True)
+    @explain_input_errors
+    def list_processes(name_filter: str) -> dict[str, Any]:
+        """Find Windows process PIDs by name, e.g. Brawlhalla. Does not establish read access."""
+        return process_capture.list_processes(name_filter)
+
+    @server.tool(annotations=readonly, structured_output=True)
+    @explain_input_errors
+    def inspect_swf(path: str) -> dict[str, Any]:
+        """Inspect AIR/Flash SWF (FWS/CWS), locate DoABC payloads; does not infer runtime fields."""
+        return swf.inspect(ws, path)
+
+    @server.tool(annotations=creates_files, structured_output=True)
+    @explain_input_errors
+    def capture_process_dump(pid: int, full_memory: bool = False, max_megabytes: int = 128,
+                             timeout_seconds: int = 30) -> dict[str, Any]:
+        """Capture a Windows process via DbgHelp into a new minidump. No elevation or injection.
+
+        Normal mode contains partial memory. Full mode requests accessible memory and may hit limits.
+        A capture does not identify game fields or prove offsets. Access can be denied by Windows.
+        """
+        return process_capture.capture(ws, pid, full_memory, max_megabytes, timeout_seconds)
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False,
                                             idempotentHint=True, openWorldHint=False),
@@ -251,6 +287,9 @@ def create_server(ws: Workspace, dumper: pipeline.Dumper | None = None,
 
 
 def main() -> None:
+    if len(sys.argv) > 1 and sys.argv[1] == "--capture-worker":
+        process_capture.worker_main(sys.argv[2:])
+        return
     parser = argparse.ArgumentParser(description="Local artifact analysis MCP (stdio)")
     parser.add_argument("--root", default=os.environ.get("GET_OFFSETS_ROOT"),
                         help="Existing artifact directory (locks selection); default: automatic user data folder")

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "get-offsets-mcp"
-version = "0.3.1"
+version = "0.4.0"
 description = "Evidence-based local binary and dump analysis over MCP"
 requires-python = ">=3.11"
 dependencies = ["mcp>=2.3,<3", "pefile>=2024.8.26", "pyelftools>=0.32,<1", "capstone>=5.0.6,<6"]

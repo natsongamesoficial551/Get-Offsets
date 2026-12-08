@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tomllib
 import zipfile
 from importlib import metadata
 from pathlib import Path
@@ -64,7 +65,7 @@ def build(output: Path, work: Path) -> Path:
     shutil.copy2(ROOT / "packaging" / "windows" / "configurar-mcp.cmd", folder)
     shutil.copy2(ROOT / "packaging" / "windows" / "LEIA-ME.txt", folder)
     notices(folder / "THIRD-PARTY-NOTICES.txt")
-    version = metadata.version("get-offsets-mcp")
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     (folder / "build.json").write_text(json.dumps({"version": version, "platform": "windows-x64",
                                                   "python": sys.version, "uv_required": False,
                                                   "external_python_required": False}, indent=2), encoding="utf-8")

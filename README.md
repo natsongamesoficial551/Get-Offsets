@@ -8,7 +8,7 @@ offline. Python 3.11+, SDK oficial MCP 2.x, transporte stdio.
 
 ## Windows: pacote independente de uv e Python
 
-Para Windows 10/11 x64, baixe `get-offsets-0.3.1-windows-x64.zip` em
+Para Windows 10/11 x64, baixe `get-offsets-0.4.0-windows-x64.zip` em
 [Releases](https://github.com/natsongamesoficial551/Get-Offsets/releases/latest).
 O pacote contém o runtime Python e as bibliotecas; não usa o Python gerenciado do uv.
 
@@ -27,7 +27,7 @@ Não garante execução em todas as máquinas: o alvo é Windows 10/11 x64, e po
 podem bloquear programas. O executável não tem assinatura digital. ARM64/x86 e Windows antigos
 não estão certificados por esse pacote. O método `uvx` abaixo continua disponível para outros ambientes.
 
-## Cobertura real da versão 0.3
+## Cobertura real da versão 0.4
 
 | Entrada | Implementado | Limite |
 | --- | --- | --- |
@@ -36,12 +36,49 @@ não estão certificados por esse pacote. O método `uvx` abaixo continua dispon
 | APK IL2CPP Android | Importação de biblioteca por ABI e metadados, seguida do decodificador | APK deve conter os dois arquivos; não reúne splits automaticamente |
 | IPA IL2CPP iOS | Importação de Mach-O fino sem criptografia e metadados, seguida do decodificador | Sem descriptografia, seleção de fat slices ou conexão ao dispositivo |
 | Unity Mono, Unreal, Godot e motores próprios | Pistas por arquivos, investigação genérica e importação de snapshots JSON | Sem decodificador de estruturas específico desses motores |
+| Processo Windows acessível | Captura de minidump normal ou memória acessível, com limites | Sem elevação, injeção ou contorno de proteção; sem descoberta automática de campos |
+| AIR/Flash SWF | FWS/CWS, cabeçalho, tags e localização de blocos DoABC | Não decodifica classes ABC nem reconstrói objetos AIR/JIT |
 
 **Uma extensão `.exe` não torna um jogo automaticamente compatível com extração de objetos.**
 O MCP fornece ferramentas para investigar executáveis PE válidos, e um fluxo específico de
 dump para IL2CPP. Não promete obter todos os offsets de todos os jogos.
-Não captura memória de processos nem comprova comportamento em execução.
+Agora captura processos acessíveis no Windows, mas não comprova a semântica de campos em execução.
 Os testes incluídos são sintéticos; nenhum jogo comercial foi certificado nesta versão.
+
+## Brawlhalla / AIR: fluxo de diagnóstico
+
+O Brawlhalla utiliza artefatos Adobe AIR/SWF. Analisar apenas o EXE não revela automaticamente
+os campos de objetos da VM. Não use o fluxo IL2CPP sem os artefatos de um jogo desse motor.
+
+1. Atualize o pacote independente para **0.4.0**; a versão 0.3.x não possui captura de processos.
+2. Com o jogo aberto, peça `list_processes(name_filter="Brawlhalla")` e escolha o PID correto.
+   Launchers podem ter processos filhos; nome/PID não garantem permissão de leitura.
+3. Chame `capture_process_dump(pid=PID)` para um minidump normal. Esse modo captura somente
+   parte da memória e é apropriado para testar a aquisição inicialmente.
+4. Para solicitar mais memória, use `full_memory=true`, `max_megabytes` até 512 e
+   `timeout_seconds` até 120. O padrão é 128 MiB/30 segundos. O processo coletor é monitorado;
+   limite excedido ou timeout descarta o arquivo parcial. Pode haver ultrapassagem transitória
+   do tamanho enquanto o coletor escreve. A captura não encerra o processo alvo.
+5. Use `inspect_binary` no `.dmp`, depois `scan_signature`/`read_hex`. Um match dentro de uma
+   faixa capturada inclui `runtime_va`; um match em metadados pode ter apenas `file_offset`.
+6. Para os arquivos instalados, selecione a pasta, use `discover_build` e `inspect_swf`
+   nos SWFs encontrados. Os offsets ABC reportados são posições no SWF descomprimido.
+
+`access_denied` significa que o Windows não autorizou a aquisição. Não há driver, mudança
+de segurança, depuração privilegiada, injeção ou contorno de proteção nessa implementação.
+`insufficient_disk_space`, `size_limit_exceeded`, `capture_timeout`, `dump_failed` e
+`worker_failed` são resultados explícitos. O coletor só é iniciado se houver espaço livre
+de ao menos duas vezes o limite solicitado. As entradas do jogo permanecem intactas.
+
+**Um dump capturado não equivale a offsets corretos de vida, coordenadas, entidades ou JIT.**
+Esses campos exigem interpretação e validação específicas da build. `runtime_validated`
+continua `false`. O mapeamento do minidump descreve o instante capturado, não endereços atuais
+ou ponteiros estáveis após reiniciar. A captura não é uma operação atômica do estado do jogo.
+
+A captura e o mapeamento foram testados num processo controlado com um marcador e endereço
+conhecidos, incluindo cancelamento por tamanho sem encerrar o alvo. Brawlhalla não estava
+disponível no ambiente de desenvolvimento; não existe certificação de funcionamento nessa build.
+Referência de formato: [arquivos do Brawlhalla no SteamDB](https://steamdb.info/app/291550/depots/).
 
 ## Instalar e conectar — sem caminhos fixos
 
@@ -63,10 +100,10 @@ WinGet, siga a [instalação oficial do uv](https://docs.astral.sh/uv/getting-st
 O mesmo comando de servidor funciona em Windows, Linux e macOS com uv disponível:
 
 ```text
-uvx --python 3.13 --from https://github.com/natsongamesoficial551/Get-Offsets/archive/refs/tags/v0.3.0.zip get-offsets
+uvx --python 3.13 --from https://github.com/natsongamesoficial551/Get-Offsets/archive/refs/tags/v0.4.0.zip get-offsets
 ```
 
-A URL fixa a versão 0.3.0. Atualizações futuras usam outra tag, sem trocar de pasta ou usuário.
+A URL fixa a versão 0.4.0. Atualizações futuras usam outra tag, sem trocar de pasta ou usuário.
 O uv baixa o pacote do GitHub e gerencia seu cache; não se trata de uma publicação no npm/PyPI.
 Se o runtime Python solicitado não estiver disponível, o uv pode baixá-lo conforme suas configurações.
 Sem suporte de rede/permissão da máquina, a instalação ainda pode falhar; não há promessa de
@@ -101,7 +138,7 @@ O mesmo gerador cria um `mcp.json` com o caminho correto para clientes que aceit
 Na janela **Adicionar Servidor MCP**, que salva no `opencode.jsonc`, use o card:
 
 > [!TIP]
-> **SpikerCode — integração portátil (v0.3.0)**
+> **SpikerCode — integração portátil (v0.4.0)**
 >
 > **Nome do servidor**
 > ```text
@@ -115,7 +152,7 @@ Na janela **Adicionar Servidor MCP**, que salva no `opencode.jsonc`, use o card:
 >
 > **Comando e argumentos** — uma linha, igual em todos os computadores com uv:
 > ```text
-> uvx --python 3.13 --from https://github.com/natsongamesoficial551/Get-Offsets/archive/refs/tags/v0.3.0.zip get-offsets
+> uvx --python 3.13 --from https://github.com/natsongamesoficial551/Get-Offsets/archive/refs/tags/v0.4.0.zip get-offsets
 > ```
 >
 > **Pasta de trabalho (opcional)**
@@ -172,7 +209,7 @@ Clientes que usam `mcpServers` podem usar [examples/mcp.json](examples/mcp.json)
       "command": "uvx",
       "args": [
         "--python", "3.13",
-        "--from", "https://github.com/natsongamesoficial551/Get-Offsets/archive/refs/tags/v0.3.0.zip",
+        "--from", "https://github.com/natsongamesoficial551/Get-Offsets/archive/refs/tags/v0.4.0.zip",
         "get-offsets"
       ]
     }
@@ -281,6 +318,9 @@ build de desenvolvimento sem criptografia. Não há acesso direto ao dispositivo
 | Ferramenta | Função |
 | --- | --- |
 | `capabilities` | Cobertura, limites e presença do decodificador |
+| `list_processes` | Encontrar PIDs Windows por filtro de nome |
+| `capture_process_dump` | Coleta diagnóstica Windows em processo separado, com limites e manifesto |
+| `inspect_swf` | Inspecionar FWS/CWS e localizar blocos ABC, sem inferir campos em memória |
 | `discover_build` | Inventário limitado e pistas de motor, sem assumir o pareamento |
 | `select_artifact_directory` | Selecionar a pasta de análise da sessão quando a raiz não foi fixada |
 | `analyze_executable` | PE, cabeçalho CLR, imports e ponto de entrada |
@@ -319,7 +359,8 @@ Padrões únicos e instruções decodificadas também não estabelecem essas pro
 - Mach-O: os segmentos expõem `link_va`; o endereço real exige o slide.
 - Snapshots gerados por Il2CppDumper registram o modelo de endereço: PE RVA, ELF VA,
   Mach-O relativo a `__TEXT`. Não se assume essa convenção para dumps importados sem manifesto.
-- Dumps brutos têm posições no arquivo; seus mapeamentos de processo não são reconstruídos.
+- Minidumps Windows possuem mapeamento de faixas capturadas para `runtime_va`; dumps brutos
+  sem esse contêiner continuam tendo somente posições no arquivo.
 
 ## Snapshot de intercâmbio
 
