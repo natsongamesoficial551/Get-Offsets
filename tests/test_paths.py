@@ -42,5 +42,5 @@ def test_stdio_no_root_from_unrelated_cwd(tmp_path, monkeypatch):
             caps = (await client.call_tool("capabilities", {})).structured_content
             assert caps["root_selection_enabled"]
             assert caps["artifact_root"] != str(unrelated)
-            assert caps["version"] == "0.3.0"
+            assert caps["version"] == "0.3.1"
     asyncio.run(scenario())

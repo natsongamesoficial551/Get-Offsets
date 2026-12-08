@@ -6,6 +6,27 @@ offline. Python 3.11+, SDK oficial MCP 2.x, transporte stdio.
 
 [Configurar pelo formulário do SpikerCode](#integração-com-spikercode).
 
+## Windows: pacote independente de uv e Python
+
+Para Windows 10/11 x64, baixe `get-offsets-0.3.1-windows-x64.zip` em
+[Releases](https://github.com/natsongamesoficial551/Get-Offsets/releases/latest).
+O pacote contém o runtime Python e as bibliotecas; não usa o Python gerenciado do uv.
+
+1. Extraia o **ZIP inteiro** para qualquer pasta acessível à sua conta.
+2. Mantenha `get-offsets.exe` e a pasta `_internal` juntos.
+3. Execute `configurar-mcp.cmd`. Ele exibe o comando com o caminho real da sua pasta e gera `mcp.json`.
+4. No SpikerCode: nome `get-offsets`, tipo **Local (comando stdio)** e o comando exibido.
+5. Deixe pasta de trabalho e variáveis de ambiente vazias.
+
+Não requer Python, uv, Git ou instalação como administrador para iniciar o servidor.
+O Il2CppDumper continua sendo uma ferramenta externa opcional para a extração IL2CPP.
+Se mover a pasta extraída, gere novamente a configuração e atualize o comando na IDE.
+
+Essa distribuição elimina a dependência do link de Python do uv envolvida no erro 448.
+Não garante execução em todas as máquinas: o alvo é Windows 10/11 x64, e políticas da máquina
+podem bloquear programas. O executável não tem assinatura digital. ARM64/x86 e Windows antigos
+não estão certificados por esse pacote. O método `uvx` abaixo continua disponível para outros ambientes.
+
 ## Cobertura real da versão 0.3
 
 | Entrada | Implementado | Limite |

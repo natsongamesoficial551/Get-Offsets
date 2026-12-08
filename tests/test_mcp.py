@@ -39,7 +39,7 @@ def test_protocol():
             assert "Copy" in error.structured_content["recovery"]
             missing = await client.call_tool("inspect_binary", {"path": "absent.exe"})
             assert missing.structured_content["error"]["code"] == "artifact_not_found"
-            assert (await client.call_tool("capabilities", {})).structured_content["version"] == "0.3.0"
+            assert (await client.call_tool("capabilities", {})).structured_content["version"] == "0.3.1"
     asyncio.run(scenario())
 
 

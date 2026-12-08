@@ -55,7 +55,7 @@ No network, shell commands, protection circumvention or arbitrary executable sel
 
 def create_server(ws: Workspace, dumper: pipeline.Dumper | None = None,
                   allow_root_selection: bool = False) -> MCPServer:
-    server = MCPServer("Get-Offsets", version="0.3.0", instructions=WORKFLOW)
+    server = MCPServer("Get-Offsets", version="0.3.1", instructions=WORKFLOW)
     selection_lock = RLock()
     readonly = ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                                idempotentHint=True, openWorldHint=False)
@@ -92,7 +92,7 @@ def create_server(ws: Workspace, dumper: pipeline.Dumper | None = None,
     @explain_input_errors
     def capabilities() -> dict[str, Any]:
         """List implemented adapters, limits and address semantics before choosing a workflow."""
-        return {"version": "0.3.0", "transport": "stdio", "binary_formats": ["PE", "ELF", "Mach-O", "raw"],
+        return {"version": "0.3.1", "transport": "stdio", "binary_formats": ["PE", "ELF", "Mach-O", "raw"],
                 "dump_adapters": ["il2cpp_cs", "json"], "artifact_root": str(ws.root),
                 "root_selection_enabled": allow_root_selection,
                 "max_file_bytes": ws.max_bytes, "max_dump_bytes": 32 * 1024 * 1024,

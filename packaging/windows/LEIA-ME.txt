@@ -1,0 +1,23 @@
+GET-OFFSETS MCP - WINDOWS X64 INDEPENDENTE
+
+1. Extraia o ZIP inteiro para uma pasta de sua escolha.
+2. Mantenha get-offsets.exe e a pasta _internal juntos.
+3. Execute configurar-mcp.cmd para mostrar o comando correto e gerar mcp.json.
+4. No SpikerCode: nome get-offsets; tipo Local (comando stdio).
+5. Cole o caminho exibido, incluindo as aspas se houver espacos.
+6. Pasta de trabalho e variaveis de ambiente: deixe vazio.
+
+Python, uv, Git e permissoes de administrador nao sao necessarios para iniciar o MCP.
+O runtime Python e as bibliotecas estao incluidos no ZIP.
+O decodificador Il2CppDumper continua sendo uma dependencia externa opcional.
+
+O servidor cria sua pasta de dados automaticamente. Use capabilities e depois
+select_artifact_directory para escolher outra pasta de analise existente.
+Se mover esta pasta, execute configurar-mcp.cmd novamente e atualize o comando na IDE.
+
+Este pacote foi preparado para Windows 10/11 x64. Nao certifica Windows antigos,
+ARM64, x86, macOS ou Linux. O executavel nao tem assinatura digital.
+Politicas corporativas, antivirus ou componentes do Windows podem impedir a execucao.
+Nao existe garantia de funcionamento em todas as maquinas ou de todos os jogos.
+
+Documentacao: https://github.com/natsongamesoficial551/Get-Offsets
